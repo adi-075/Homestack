@@ -186,6 +186,27 @@ host_token_sha256 = \"$HOST_HASH\"/" "$cfg"
   ok "Set up the menu bar app on this Mac (token in your Keychain)"
 }
 
+# Older installs wrote fixed VM sizes (4 CPUs, 4 GB, 5 GB total). If they're still the old
+# defaults, switch them to "auto" so Homestack sizes VMs from this Mac's real memory and cores.
+# Numbers you changed yourself are kept. Run after the new agent is installed (old ones can't read "auto").
+use_auto_limits() {
+  local cfg="/Users/$VMHOST/.config/homestack/agent.toml" changed=0
+  sudo test -f "$cfg" || return 0
+  if sudo grep -Eq '^max_cpus = 4( |$)' "$cfg"; then
+    sudo sed -i '' -E 's/^max_cpus = 4( .*)?$/max_cpus = "auto"           # all cores but one (or a number)/' "$cfg"; changed=1
+  fi
+  if sudo grep -Eq '^max_memory_gib = 4\.0( |$)' "$cfg"; then
+    sudo sed -i '' -E 's/^max_memory_gib = 4\.0( .*)?$/max_memory_gib = "auto"     # the whole VM memory budget (or a number)/' "$cfg"; changed=1
+  fi
+  if sudo grep -Eq '^total_memory_gib = 5\.0( |$)' "$cfg"; then
+    sudo sed -i '' -E 's/^total_memory_gib = 5\.0( .*)?$/total_memory_gib = "auto"   # leaves macOS a quarter (at least 3 GB)/' "$cfg"; changed=1
+  fi
+  if [ "$changed" = 1 ]; then
+    sudo launchctl kickstart -k system/dev.homestack.agent 2>/dev/null || true
+    ok "VM sizes now follow this Mac's memory and cores"
+  fi
+}
+
 # ---- menu bar app on THIS Mac (the host menu) ---------------------------------------------------
 # Builds the app from this folder and opens it. Set HOMESTACK_NO_MENU=1 to skip (headless Macs).
 install_menu_app() {
@@ -436,6 +457,7 @@ case "$ACTION" in
   update)
     preflight
     update_homestack || { summary; exit 1; }
+    use_auto_limits
     ensure_host_token
     step "Menu bar app"; install_menu_app rebuild
     verify; summary; exit $? ;;

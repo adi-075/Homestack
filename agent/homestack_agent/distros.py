@@ -6,6 +6,7 @@ desktop=True means the XFCE + VNC desktop option is offered for that distro.
 
 from __future__ import annotations
 
+import platform
 from dataclasses import asdict, dataclass
 
 
@@ -19,6 +20,7 @@ class Distro:
     badge: str  # 1-2 letters shown in the app's badge
     color: str  # badge colour (hex)
     auto_updates: bool  # security updates install themselves
+    apple_silicon: bool = True  # boots on Apple Silicon Macs (Lima's Arch image doesn't, as of Lima 2)
 
 
 DISTROS: dict[str, Distro] = {
@@ -29,7 +31,7 @@ DISTROS: dict[str, Distro] = {
         Distro("fedora", "Fedora", "fedora", "fedora", True, "F", "#3C6EB4", True),
         Distro("almalinux", "AlmaLinux", "almalinux", "rhel", False, "A", "#0F4266", True),
         Distro("centos", "CentOS Stream", "centos-stream", "rhel", False, "C", "#9C27B0", True),
-        Distro("arch", "Arch Linux", "archlinux", "arch", True, "Ar", "#1793D1", False),
+        Distro("arch", "Arch Linux", "archlinux", "arch", True, "Ar", "#1793D1", False, apple_silicon=False),
         Distro("opensuse", "openSUSE Leap", "opensuse", "suse", False, "S", "#73BA25", False),
     ]
 }
@@ -37,5 +39,15 @@ DISTROS: dict[str, Distro] = {
 DEFAULT_DISTRO = "ubuntu"
 
 
+def on_apple_silicon() -> bool:
+    return platform.system() == "Darwin" and platform.machine() == "arm64"
+
+
+def works_here(d: Distro) -> bool:
+    """False for distros whose images don't boot on this kind of Mac."""
+    return d.apple_silicon or not on_apple_silicon()
+
+
 def catalog() -> list[dict]:
-    return [asdict(d) for d in DISTROS.values()]
+    """Distros that boot on this Mac."""
+    return [asdict(d) for d in DISTROS.values() if works_here(d)]

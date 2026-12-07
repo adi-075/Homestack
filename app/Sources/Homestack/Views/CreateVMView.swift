@@ -122,6 +122,11 @@ struct CreateVMView: View {
                         .font(.caption)
                         .foregroundStyle(after > lim.totalMemoryGib ? Color.orange : Color.secondary)
                 }
+                if let mem = lim?.hostMemoryGib, let cores = lim?.hostCpus, mem > 0 {
+                    Text(String(format: "The Mac running your VMs has %.0f GB and %d cores. Homestack keeps some for macOS.",
+                                mem.rounded(), cores))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             Section("When") {
