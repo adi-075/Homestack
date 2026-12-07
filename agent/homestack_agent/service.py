@@ -134,7 +134,6 @@ class Service:
             d["engine"] = v.vm_type or meta.get("engine", "")
             d["ssh_user"] = self.cfg.vm_user
             d["network"] = meta.get("network", "isolated")
-            d["managed"] = bool(meta)  # False: made outside Homestack (e.g. limactl directly)
             d["snapshots"] = len(meta.get("snapshots", []))
             d.pop("dir", None)  # internal path, not for clients
             u = self.usage.get(v.name)
