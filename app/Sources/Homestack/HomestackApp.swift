@@ -19,7 +19,7 @@ struct HomestackApp: App {
         Window("New VM", id: "create") {
             CreateVMView().environmentObject(state)
         }
-        .windowResizability(.contentSize)
+        .windowResizability(.contentMinSize)
 
         Window("Schedules", id: "schedules") {
             SchedulesView().environmentObject(state)

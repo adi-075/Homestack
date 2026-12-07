@@ -2,7 +2,10 @@ import Foundation
 
 struct APIError: LocalizedError {
     let message: String
+    var status: Int = 0
     var errorDescription: String? { message }
+    /// The agent asked us to slow down (rate limit). Not worth showing; the next refresh retries.
+    var isThrottled: Bool { status == 429 && message == "Slow down." }  // not the bad-key lockout
 }
 
 /// Talks to the agent through the local end of the SSH tunnel (127.0.0.1 only).
@@ -47,7 +50,9 @@ struct APIClient: Sendable {
         }
         let (data, resp) = try await session.data(for: req)
         guard let http = resp as? HTTPURLResponse else { throw APIError(message: "No response from agent.") }
-        guard (200..<300).contains(http.statusCode) else { throw APIError(message: Self.errorMessage(data, http.statusCode)) }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError(message: Self.errorMessage(data, http.statusCode), status: http.statusCode)
+        }
         return try Self.decoder.decode(T.self, from: data)
     }
 

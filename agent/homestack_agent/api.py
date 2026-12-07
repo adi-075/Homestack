@@ -123,7 +123,7 @@ class ExecBody(BaseModel):
 class Throttle:
     """Simple limits: requests per minute, plus a lockout after repeated bad tokens."""
 
-    def __init__(self, per_minute: int = 120, max_failures: int = 10, lockout_s: int = 300):
+    def __init__(self, per_minute: int = 600, max_failures: int = 10, lockout_s: int = 300):
         self.per_minute = per_minute
         self.max_failures = max_failures
         self.lockout_s = lockout_s

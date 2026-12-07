@@ -166,8 +166,12 @@ struct CreateVMView: View {
         }
         .formStyle(.grouped)
         .frame(width: 460)
+        .frame(minHeight: 640, idealHeight: 860)  // tall enough to show sizes and the Create button
         .padding(.bottom, 8)
-        .onAppear { if engine.isEmpty { engine = lim?.defaultEngine ?? "vz" } }
+        .onAppear {
+            if engine.isEmpty { engine = lim?.defaultEngine ?? "vz" }
+            if state.limits == nil { Task { await state.refresh() } }
+        }
     }
 
     private var currentDistro: DistroInfo? { state.distros.first { $0.id == distroID } }

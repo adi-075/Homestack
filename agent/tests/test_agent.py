@@ -61,6 +61,16 @@ def test_lockout_after_bad_tokens(env):
     assert r.status_code == 429
 
 
+def test_rate_limit_allows_busy_menus(env):
+    """A menu refreshing during a long create (VMs, schedules, host, jobs) stays well under the limit."""
+    c = TestClient(create_app(Service(env["cfg"])))
+    h = {"Authorization": f"Bearer {env['token']}"}
+    for _ in range(300):
+        assert c.get("/v1/limits", headers=h).status_code == 200
+    burst = [c.get("/v1/limits", headers=h).status_code for _ in range(400)]
+    assert burst.count(429) > 0 and c.get("/v1/limits", headers=h).json() == {"detail": "Slow down."}
+
+
 def test_config_must_be_private(env):
     env["cfg_path"].chmod(0o644)
     with pytest.raises(ConfigError):
@@ -657,3 +667,11 @@ def test_ctl_dev_commands(env, monkeypatch, capsys):
         ctl.main(["exec", "dev1", "--", "exit 4"])
     assert e.value.code == 4
     assert ctl.main(["import", "vm.hsvm", "x"]) == 1  # must be piped in
+
+
+def test_vms_made_outside_homestack_are_marked(client, env):
+    c, svc = client
+    _made(c, env)
+    svc.store.drop_vm("web1")  # same as a VM Lima made on its own: no Homestack record
+    v = c.get("/v1/vms").json()["vms"][0]
+    assert v["managed"] is False
