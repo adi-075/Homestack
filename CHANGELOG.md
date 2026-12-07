@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **Hostnames:** set a VM's hostname when you create it, or change it later (VM ⋯ → Change hostname…). It stays after restarts.
+- **Progress while VMs are made:** the row shows the current step and minutes so far, like "Installing the XFCE desktop · 12 min".
 - **Import standard disk images:** cloud images (`.qcow2`, `.img`, `.raw`) and VirtualBox, VMware and Hyper-V disks
   (`.vdi`, `.vmdk`, `.vhdx`, `.vhd`, `.ova`). Homestack checks and converts the disk, and says clearly when one
   can't work (Intel-only, no UEFI bootloader, or no cloud-init).
@@ -44,6 +46,8 @@ and versions follow [Semantic Versioning](https://semver.org).
   that stays the same (made once, kept in your login keychain). It asks one last time after this update.
 - A VM could show "Starting…" until you restarted Homestack. That happened when the agent restarted
   mid-job (for example during an update) and forgot the job. The menu now notices and shows the VM's real state.
+- Relaunching Homestack while a VM was being made hid the job, so the VM looked ready while it was still
+  installing. The menu now picks running jobs back up.
 - Snapshots, restore, clones and `.hsvm` export now work with Lima 2.1+, which keeps a VM's disk in one file
   instead of two. They failed on VMs made with Lima 2.1 or newer.
 - Arch Linux is hidden on Apple Silicon Macs: Lima's Arch image doesn't boot there, so creating it always failed.

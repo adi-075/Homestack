@@ -23,5 +23,13 @@ def valid_name(name: str) -> bool:
     return bool(NAME_RE.match(name)) and name not in RESERVED_NAMES
 
 
+# Hostnames inside VMs (RFC 1123): lowercase labels of letters, digits and dashes, dot-separated.
+HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$")
+
+
+def valid_hostname(host: str) -> bool:
+    return bool(HOSTNAME_RE.match(host)) and host not in ("localhost",)
+
+
 def valid_pubkey(key: str) -> bool:
     return bool(PUBKEY_RE.match(key.strip()))

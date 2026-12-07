@@ -27,6 +27,7 @@ class VMSpec(BaseModel):
     engine: Literal["vz", "qemu"] | None = None
     distro: str = "ubuntu"
     desktop: Literal["xfce", "mate", "lxqt", "kde"] = "xfce"  # desktop style, for desktop VMs
+    hostname: str = Field(default="", max_length=253)  # empty: Lima's default (lima-<name>)
     shared_network: bool = False  # join the private network shared by Homestack VMs
 
 
@@ -93,6 +94,10 @@ class CreateSchedule(BaseModel):
         if self.vm == "all" and self.action != "update":
             raise ValueError("'all' only works with the update action")
         return self
+
+
+class HostnameBody(BaseModel):
+    hostname: str = Field(min_length=1, max_length=253)
 
 
 class KeepAwake(BaseModel):
@@ -228,7 +233,8 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
     def create_vm(body: CreateVM):
         job = service.create_vm(body.name, body.cpus, body.memory_gib, body.disk_gib,
                                 kind=body.kind, engine=body.engine, distro=body.distro,
-                                shared_network=body.shared_network, desktop=body.desktop)
+                                shared_network=body.shared_network, desktop=body.desktop,
+                                hostname=body.hostname)
         return job.to_dict()
 
     @app.post("/v1/vms/{name}/start", status_code=202, dependencies=A)
@@ -247,6 +253,10 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
     def keep_awake(name: str, body: KeepAwake):
         service.set_keep_awake(name, body.keep_awake)
         return {"ok": True}
+
+    @app.post("/v1/vms/{name}/hostname", status_code=202, dependencies=A)
+    def set_hostname(name: str, body: HostnameBody):
+        return service.set_hostname(name, body.hostname).to_dict()
 
     @app.post("/v1/vms/{name}/update", status_code=202, dependencies=A)
     def update_vm(name: str, reboot: bool = False):
@@ -401,7 +411,7 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
         if body.action == "create":
             sp = body.spec
             service.check_create(body.vm, sp.cpus, sp.memory_gib, sp.disk_gib, sp.kind, sp.engine, sp.distro,
-                                 desktop=sp.desktop)
+                                 desktop=sp.desktop, hostname=sp.hostname)
         sid = uuid.uuid4().hex[:10]
         sched = body.model_dump(exclude_none=True)
         sched.update(id=sid, enabled=True, created=time.time())

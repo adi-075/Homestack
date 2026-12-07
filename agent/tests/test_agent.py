@@ -886,3 +886,42 @@ def test_snapshots_and_export_on_both_lima_layouts(client, env, monkeypatch, lim
     j = wait_job(c, None, c.post("/v1/imports?name=copy1", content=blob).json()["id"])
     assert j["state"] == "done", j
     assert _disk(svc, "copy1") == b"good"
+
+
+# -- hostnames ---------------------------------------------------------------------------------------
+def test_hostname_at_create_and_later(client, env):
+    c, svc = client
+    r = c.post("/v1/vms", json={"name": "h1", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "hostname": "web.home.arpa"})
+    assert wait_job(c, None, r.json()["id"])["state"] == "done"
+    assert c.get("/v1/vms").json()["vms"][0]["hostname"] == "web.home.arpa"
+    j = wait_job(c, None, c.post("/v1/vms/h1/hostname", json={"hostname": "api-1"}).json()["id"])
+    assert j["state"] == "done" and j["result"]["hostname"] == "api-1"
+    log = (env["tmp"] / "lima.json.hostname").read_text().split("\n")
+    assert "h1 web.home.arpa" in log and "h1 api-1" in log
+    wait_job(c, None, create(c, "h2", mem=1).json()["id"])
+    assert {v["name"]: v["hostname"] for v in c.get("/v1/vms").json()["vms"]}["h2"] == "lima-h2"
+
+
+@pytest.mark.parametrize("bad", ["web_1", "-web", "a" * 64, "web..one", "x;rm -rf /", "web 1", "localhost", "it's"])
+def test_bad_hostnames_refused(client, bad):
+    c, _ = client
+    r = c.post("/v1/vms", json={"name": "h3", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "hostname": bad})
+    assert r.status_code == 400
+    wait_job(c, None, create(c, "h4", mem=1).json()["id"])
+    r = c.post("/v1/vms/h4/hostname", json={"hostname": bad})
+    assert r.status_code in (400, 422)
+
+
+def test_jobs_report_their_step(client, monkeypatch):
+    import threading
+    c, svc = client
+    seen, gate = [], threading.Event()
+    real = svc.lima.bootstrap
+
+    def slow_bootstrap(*a, **k):
+        seen.append([j for j in c.get("/v1/jobs").json()["jobs"] if j["state"] == "running"][0]["step"])
+        return real(*a, **k)
+    monkeypatch.setattr(svc.lima, "bootstrap", slow_bootstrap)
+    j = wait_job(c, None, create(c, "s1", mem=1).json()["id"])
+    assert seen == ["Setting up your login and firewall"]
+    assert j["state"] == "done" and j["step"] is None

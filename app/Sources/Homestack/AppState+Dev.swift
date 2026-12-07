@@ -190,6 +190,24 @@ extension AppState {
 
     // MARK: helpers
 
+    func changeHostname(_ vm: VM) {
+        let alert = NSAlert()
+        alert.messageText = "Hostname for \(vm.name)"
+        alert.informativeText = "The name the VM calls itself (shown in its prompt). Lowercase letters, numbers, "
+            + "dashes and dots, like web1 or web1.home.arpa. It stays after restarts."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = vm.hostname ?? "lima-\(vm.name)"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Change")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let host = field.stringValue.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !host.isEmpty else { return }
+        Task { await run(vm.name) { try await $0.setHostname(vm.name, host) } }
+    }
+
     func askName(title: String, message: String, suggestion: String) -> String? {
         let alert = NSAlert()
         alert.messageText = title

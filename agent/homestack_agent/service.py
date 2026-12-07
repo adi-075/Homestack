@@ -24,7 +24,7 @@ from .distros import DEFAULT_DESKTOP, DEFAULT_DISTRO, DESKTOP_STYLES, DISTROS, c
 from .lima import Lima, LimaError, VMInfo, engine_available
 from .store import Store
 from .usage import UsageTracker, host_memory_pressure, parse_sample
-from .validation import valid_name
+from .validation import valid_hostname, valid_name
 
 log = logging.getLogger("homestack.service")
 audit = logging.getLogger("homestack.audit")
@@ -47,9 +47,20 @@ class Job:
     created: float = field(default_factory=time.time)
     finished: float | None = None
     result: dict | None = None  # e.g. command output, snapshot id, export file
+    step: str | None = None  # what it's doing now, e.g. "Installing the desktop"
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
+
+
+_current = threading.local()  # the job a worker thread is running, for step()
+
+
+def step(text: str) -> None:
+    """Tell the menu what the running job is doing now."""
+    job = getattr(_current, "job", None)
+    if job is not None:
+        job.step = text
 
 
 class Service:
@@ -84,6 +95,7 @@ class Service:
             lock = self._vm_lock(vm)
             with lock:
                 job.state = "running"
+                _current.job = job
                 try:
                     out = fn()
                     if isinstance(out, dict):
@@ -96,6 +108,8 @@ class Service:
                     audit.warning("%s %s FAILED (source=%s job=%s): %s", action, vm, source, job.id, e)
                 finally:
                     job.finished = time.time()
+                    job.step = None
+                    _current.job = None
 
         self._pool.submit(run)
         return job
@@ -129,6 +143,7 @@ class Service:
             d["last_active"] = meta.get("last_active")
             d["keep_awake"] = bool(meta.get("keep_awake", False))
             d["kind"] = meta.get("kind", "server")
+            d["hostname"] = meta.get("hostname") or f"lima-{v.name}"
             if meta.get("desktop_style"):
                 d["desktop_style"] = meta["desktop_style"]
             d["distro"] = meta.get("distro", DEFAULT_DISTRO if meta else "")
@@ -149,8 +164,11 @@ class Service:
 
     def check_create(self, name: str, cpus: int, memory_gib: float, disk_gib: int,
                      kind: str = "server", engine: str | None = None, distro: str = DEFAULT_DISTRO,
-                     desktop: str = DEFAULT_DESKTOP) -> None:
+                     desktop: str = DEFAULT_DESKTOP, hostname: str = "") -> None:
         lim = self.cfg.limits
+        if hostname and not valid_hostname(hostname):
+            raise ServiceError("Hostname must be lowercase letters, numbers and dashes, "
+                               "optionally with dots (like web1 or web1.home.arpa).")
         if kind == "desktop" and not self.cfg.desktops_ok:
             raise ServiceError("Desktop VMs need a stronger Mac (16 GB+ memory, 8+ cores, newer than a "
                                "plain M1). Server VMs work fine here.")
@@ -209,9 +227,11 @@ class Service:
 
     def create_vm(self, name: str, cpus: int, memory_gib: float, disk_gib: int, source: str = "api",
                   kind: str = "server", engine: str | None = None, distro: str = DEFAULT_DISTRO,
-                  shared_network: bool = False, desktop: str = DEFAULT_DESKTOP) -> Job:
+                  shared_network: bool = False, desktop: str = DEFAULT_DESKTOP, hostname: str = "") -> Job:
         engine = engine or self.cfg.vm_type
-        self.check_create(name, cpus, memory_gib, disk_gib, kind, engine, distro, desktop=desktop)
+        hostname = hostname.strip().lower()
+        self.check_create(name, cpus, memory_gib, disk_gib, kind, engine, distro, desktop=desktop,
+                          hostname=hostname)
         self._check_pressure()
         with self._create_lock:
             existing = self.lima.list()
@@ -242,12 +262,19 @@ class Service:
 
         def work():
             try:
+                step("Preparing")
                 self.lima.create(name, cpus, memory_gib, disk_gib, port, engine, DISTROS[distro].template,
                                  shared_network=shared_network)
+                step("Booting (the first VM of a distro downloads it, about 1 GB)")
                 self.lima.start(name)
+                step(f"Installing the {DESKTOP_STYLES[desktop].name} desktop (10–30 min)" if kind == "desktop"
+                     else "Setting up your login and firewall")
                 self.lima.bootstrap(name, desktop=(kind == "desktop"), vnc_password=vnc_password,
                                     desktop_style=desktop,
                                     shared_network=shared_network)
+                if hostname:
+                    step("Setting the hostname")
+                    self.lima.set_hostname(name, hostname)
             except LimaError:
                 # Clean up half-made VMs so the name and port are free again.
                 try:
@@ -256,9 +283,26 @@ class Service:
                     pass
                 self.store.drop_vm(name)
                 raise
-            self.store.set_vm_meta(name, last_active=time.time())
+            self.store.set_vm_meta(name, last_active=time.time(), **({"hostname": hostname} if hostname else {}))
 
         return self._submit("create", name, work, source)
+
+    def set_hostname(self, name: str, hostname: str, source: str = "api") -> Job:
+        """Change the hostname inside a running VM (kept across reboots)."""
+        vm = self._require(name)
+        hostname = hostname.strip().lower()
+        if not valid_hostname(hostname):
+            raise ServiceError("Hostname must be lowercase letters, numbers and dashes, "
+                               "optionally with dots (like web1 or web1.home.arpa).")
+        if vm.status != "Running":
+            raise ServiceError(f"Start '{name}' first.", 409)
+
+        def work():
+            self.lima.set_hostname(name, hostname)
+            self.store.set_vm_meta(name, hostname=hostname)
+            return {"hostname": hostname}
+
+        return self._submit("hostname", name, work, source)
 
     def start_vm(self, name: str, source: str = "api") -> Job:
         vm = self._require(name)
@@ -765,6 +809,7 @@ class Service:
                 if upload.suffix == ".ova":
                     src = disks.extract_ova(upload, staging, lim.max_import_gib * 1024**3)
                     upload.unlink(missing_ok=True)
+                step("Checking the disk")
                 info = disks.probe_image(src)
                 if info["virtual_gib"] > lim.max_disk_gib + 0.5:
                     raise ServiceError(f"This disk is {info['virtual_gib']:.0f} GiB, over this Mac's limit of "
@@ -772,6 +817,7 @@ class Service:
                 size = max(disk_gib, int(info["virtual_gib"] + 0.999), lim.min_disk_gib)
                 self._check_disk_room(size)
                 raw = staging / "diffdisk"
+                step("Converting the disk")
                 disks.convert_to_raw(src, info["format"], raw)
                 src.unlink(missing_ok=True)
                 upload.unlink(missing_ok=True)
@@ -790,6 +836,7 @@ class Service:
                 created = True
                 disks.adopt_disks(staging, self._instance_dir(self.lima.get(name)))
                 shutil.rmtree(staging, ignore_errors=True)
+                step("Booting")
                 try:
                     self.lima.start(name, wait="8m")
                 except LimaError as e:
@@ -801,6 +848,7 @@ class Service:
                 alias = {"rhel": "almalinux", "centos": "centos", "opensuse-leap": "opensuse",
                          "suse": "opensuse", "archlinux": "arch"}
                 distro = next((alias.get(i, i) for i in ids if alias.get(i, i) in DISTROS), "other")
+                step("Setting up your login and firewall")
                 self.lima.bootstrap(name, shared_network=shared_network)
                 self.store.set_vm_meta(name, distro=distro, imported=time.time(), importing=False,
                                        last_active=time.time(), image=osr.get("PRETTY_NAME", "")[:80])

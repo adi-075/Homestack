@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from importlib import resources
 
 from .config import Config
-from .validation import valid_name, valid_pubkey
+from .validation import valid_hostname, valid_name, valid_pubkey
 
 log = logging.getLogger("homestack.lima")
 
@@ -237,6 +237,30 @@ class Lima:
         out = self._run(["shell", "--workdir=/", name, "sudo", "bash", "-s"], stdin=script, timeout=120)
         if "homestack-rekey-ok" not in out:
             raise LimaError("couldn't install your SSH key in the imported VM")
+
+    def set_hostname(self, name: str, host: str) -> None:
+        """Set the hostname inside the VM, and keep it across reboots."""
+        self._check_name(name)
+        if not valid_hostname(host):
+            raise LimaError("invalid hostname")
+        short = host.split(".")[0]
+        script = (
+            "set -e\n"
+            f"H='{host}'\n"
+            "if command -v hostnamectl >/dev/null 2>&1; then hostnamectl set-hostname \"$H\"\n"
+            "else echo \"$H\" > /etc/hostname; hostname \"$H\"; fi\n"
+            # cloud-init would put Lima's name back on the next boot
+            "mkdir -p /etc/cloud/cloud.cfg.d\n"
+            "printf 'preserve_hostname: true\\n' > /etc/cloud/cloud.cfg.d/99-homestack-hostname.cfg\n"
+            # so sudo and local tools can resolve the new name
+            "if grep -q '^127\\.0\\.1\\.1' /etc/hosts; then\n"
+            f"  sed -i 's/^127\\.0\\.1\\.1.*/127.0.1.1 {host} {short}/' /etc/hosts\n"
+            f"else echo '127.0.1.1 {host} {short}' >> /etc/hosts; fi\n"
+            "echo homestack-hostname-ok\n"
+        )
+        out = self._run(["shell", "--workdir=/", name, "sudo", "bash", "-s"], stdin=script, timeout=120)
+        if "homestack-hostname-ok" not in out:
+            raise LimaError("couldn't set the hostname")
 
     def run_command(self, name: str, command: str, timeout: int = 600) -> dict:
         """Run a shell command in the VM as the login user. Never raises on a non-zero exit."""

@@ -11,6 +11,7 @@ Everything happens from the Homestack icon in your menu bar. Each VM is one row 
 | Open it in VS Code | VM **⋯** → **Open shell in VS Code** |
 | Stop or start it | The **■** / **▶** button |
 | Delete it | VM **⋯** → **Delete…** |
+| Change its hostname | Type one in **Hostname** when creating, or later: VM **⋯** → **Change hostname…** |
 | Keep it from stopping on its own | VM **⋯** → **Keep awake (no auto-stop)** (a cup icon shows) |
 
 Stopped VMs use no memory. Homestack stops a VM by itself after 30 idle minutes (nobody logged in, low CPU), and
@@ -29,7 +30,7 @@ Only on Macs with **16 GB+ memory and 8+ cores** (not a plain M1). Desktops are 
    | **LXQt** | Lightest | 2 GB+ |
    | **KDE Plasma** | Most modern look | 4 GB+ |
 
-2. Wait until it's **Running** and the spinner is gone. The first time takes 10–20 minutes while the desktop installs.
+2. Wait until the spinner is gone. The row shows what it's doing ("Installing the XFCE desktop · 12 min"). The first time takes 10–30 minutes.
 3. Click the **screen button** (or VM **⋯** → **View screen**). macOS Screen Sharing opens and logs in for you.
 
 ## Snapshots (save and undo)

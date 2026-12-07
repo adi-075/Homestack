@@ -29,6 +29,11 @@ struct VMRowView: View {
                 Text("\(state.distro(for: vm)?.name ?? "Linux") · \(vm.cpus) CPU · \(vm.memoryGib.gb) · \(vm.diskGib.gb)"
                      + (vm.isShared ? " · shared net" : ""))
                     .font(.caption).foregroundStyle(.secondary)
+                if let job, job.step != nil || job.elapsed != nil {
+                    Text([job.step, job.elapsed].compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption2).foregroundStyle(.blue)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if vm.managed == false {
                     Text("Not made by Homestack: shells and screens won't open. Delete it and use New VM.")
                         .font(.caption2).foregroundStyle(.orange)
@@ -102,6 +107,8 @@ struct VMRowView: View {
             Button("Install updates and restart if needed") { Task { await state.update(vm, reboot: true) } }
                 .disabled(!vm.isRunning)
             Divider()
+            Button("Change hostname…") { state.changeHostname(vm) }
+                .disabled(!vm.isRunning)
             Button(vm.keepAwake == true ? "Allow auto-stop" : "Keep awake (no auto-stop)") {
                 Task { await state.toggleKeepAwake(vm) }
             }

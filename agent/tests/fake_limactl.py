@@ -100,6 +100,10 @@ def main():
                 if os.environ.get("FAKE_REBOOT"):
                     print("homestack-reboot-needed")
                 print("homestack-update-ok")
+            elif "homestack-hostname-ok" in script:
+                with open(STATE + ".hostname", "a") as f:
+                    f.write(rest[1] + " " + script.split("H='")[1].split("'")[0] + "\n")
+                print("homestack-hostname-ok")
             elif "homestack-rekey-ok" in script:
                 with open(STATE + ".rekey", "a") as f:
                     f.write(rest[1] + "\n")
