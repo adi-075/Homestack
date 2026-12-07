@@ -3,6 +3,17 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com),
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+- **Use a host Mac's VMs from anywhere with Tailscale**, including desktop screens in Screen Sharing. No router
+  changes. At home, Homestack still connects directly. Switch in the tour or Settings → Connect.
+- **Find** button that looks up the host Mac's Tailscale name (read-only; never changes Tailscale settings).
+- The installer checks that Tailscale is installed when you choose `--mode tailscale`.
+
+### Changed
+- Docs make clear that a second Mac is optional.
+
 ## [0.6.0] - 2026-12-07
 
 Homestack for developers.

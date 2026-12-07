@@ -198,10 +198,9 @@ struct TourView: View {
     private var modePicker: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("How will you reach your host Mac?").font(.title3.weight(.semibold))
-            if !Features.remoteAccess {
-                Text("This version works on your home Wi-Fi. Reaching your host Mac from anywhere is coming soon.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            Text("Pick Tailscale to use your VMs away from home too (screens, shells, everything). "
+                 + "You can switch later in Settings.")
+                .font(.caption).foregroundStyle(.secondary)
             ForEach(ConnectionMode.tourChoices) { m in
                 Button { if m.isAvailable { mode = m } } label: {
                     HStack(alignment: .top, spacing: 12) {
@@ -286,7 +285,12 @@ struct TourView: View {
             }
             if let pairError { Text(pairError).font(.caption).foregroundStyle(.red) }
             if mode == .tailscale {
-                TextField("Host Mac's Tailscale name (for example my-mac)", text: $tailscaleName)
+                HStack {
+                    TextField("Host Mac's Tailscale name (for example my-mac)", text: $tailscaleName)
+                    Button("Find") {
+                        tailscaleName = TailscaleCLI.findHost(near: pairInfo?.lan ?? state.lanHost) ?? tailscaleName
+                    }
+                }
                     .textFieldStyle(.roundedBorder)
             }
         }

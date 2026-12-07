@@ -2,8 +2,9 @@
 
 > **Two setups.** Most people run VMs **on the Mac they use**: then there's no network path at all, the menu talks
 > to the agent on `127.0.0.1`, and the jump user, pairing and host-key rows below don't apply. With a **separate host
-> Mac**, everything goes over SSH on your home network. Remote access (WireGuard / Tailscale) is built but switched
-> off until it's tested, so nothing is reachable from the internet.
+> Mac**, everything goes over SSH, on your home network or through Tailscale (if you turn it on). Nothing is ever
+> opened to the public internet: Tailscale only connects your own signed-in devices. WireGuard is built but
+> switched off until it's tested.
 
 Homestack's goal: **if a VM goes bad, you delete the VM. Your Mac stays safe.**
 
@@ -35,7 +36,7 @@ flowchart LR
 |---|---|
 | **Secrets born where you work** | The guided tour makes the SSH key, the API token and the WireGuard key on the Mac you use. A separate host Mac only ever gets public keys and a SHA-256 hash of the token. The pairing code coming back has no secrets either. |
 | **Pinned host key** | The pairing code carries the host Mac's SSH host key. The app pins it, so nobody can pretend to be your host Mac, even on the first connection. |
-| **Reaching home** | *Home mode*: nothing is exposed to the internet. *WireGuard mode*: one UDP port; WireGuard doesn't answer anything that isn't signed with your key, so scanners see nothing. The tunnel only reaches the host Mac itself (no routing into your LAN). *Tailscale mode*: optional, for networks where port forwarding isn't possible. |
+| **Reaching home** | *Home mode*: nothing is exposed to the internet. *WireGuard mode*: one UDP port; WireGuard doesn't answer anything that isn't signed with your key, so scanners see nothing. The tunnel only reaches the host Mac itself (no routing into your LAN). *Tailscale mode*: no ports opened; only devices signed in to your Tailscale account can reach the host Mac's SSH, and Homestack's own locked-down key and pinned host key still apply on top. Tailscale's servers help devices find each other but can't read the traffic. At home, the app connects directly. |
 | **Jump user `hsjump`** | Can't run commands, no password, no TTY. The rules live on its key line (`restrict`, `permitopen` only to the agent and the VM SSH ports, no reverse tunnels, forced `false` command), so no sshd config file is needed. Its `authorized_keys` is owned by root. |
 | **Agent on loopback** | The API listens on `127.0.0.1` only, refuses non-loopback clients, and refuses to run as root. The `homestack` CLI uses a Unix socket readable only by `vmhost`. |
 | **API token** | 256-bit random token, kept in the Keychain (`WhenUnlockedThisDeviceOnly`). 10 bad tries locks the API for 5 minutes. |

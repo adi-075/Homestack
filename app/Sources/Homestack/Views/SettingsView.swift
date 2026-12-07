@@ -11,16 +11,10 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                if Features.remoteAccess {
-                    Picker("Connect", selection: Binding(get: { state.mode }, set: { state.mode = $0; state.disconnect() })) {
-                        ForEach(ConnectionMode.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                    }
-                    Text(state.mode.detail).font(.caption).foregroundStyle(.secondary)
-                } else {
-                    LabeledContent("Connect") { Label("Home Wi-Fi", systemImage: "house") }
-                    Text("Reaching your host Mac from anywhere (WireGuard, Tailscale) is coming soon.")
-                        .font(.caption).foregroundStyle(.secondary)
+                Picker("Connect", selection: Binding(get: { state.mode }, set: { state.mode = $0; state.disconnect() })) {
+                    ForEach(ConnectionMode.allCases.filter(\.isAvailable)) { Label($0.title, systemImage: $0.symbol).tag($0) }
                 }
+                Text(state.mode.detail).font(.caption).foregroundStyle(.secondary)
 
                 switch state.mode {
                 case .home:
@@ -46,7 +40,20 @@ struct SettingsView: View {
                         .disabled(!WireGuardKeys.isValidEndpoint(state.wgEndpoint) || state.wgServerPub.isEmpty)
                     }
                 case .tailscale:
-                    TextField("Host Mac's Tailscale name", text: $state.tailscaleHost, prompt: Text("my-mac"))
+                    TextField("Host Mac name at home", text: $state.lanHost, prompt: Text("My-Mac.local"))
+                    HStack {
+                        TextField("Host Mac's Tailscale name", text: $state.tailscaleHost, prompt: Text("my-mac"))
+                        Button("Find") {
+                            if let found = TailscaleCLI.findHost(near: state.lanHost) {
+                                state.tailscaleHost = found
+                                message = "Found \(found) on your Tailscale network."
+                            } else {
+                                message = "Couldn't find it. Is Tailscale running and signed in on both Macs?"
+                            }
+                        }
+                    }
+                    Text("Install Tailscale on both Macs and sign in to the same account. Keep \"Tailscale SSH\" off.")
+                        .font(.caption).foregroundStyle(.secondary)
                 case .custom:
                     TextField("Host from your ~/.ssh/config", text: $state.customHost, prompt: Text("homestack-jump"))
                 }

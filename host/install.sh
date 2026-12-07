@@ -68,9 +68,9 @@ if [ "$ACTION" != install ] && [ -z "$MODE" ]; then
   else MODE=home; fi
 fi
 MODE="${MODE:-home}"
-# WireGuard and Tailscale are built but not released yet.
-if [ "$ACTION" = install ] && [ "$MODE" != home ] && [ "$MODE" != local ] && [ "${HOMESTACK_EXPERIMENTAL_REMOTE:-0}" != 1 ]; then
-  echo "Remote access ($MODE) is coming soon. This version works on your home Wi-Fi: use --mode home."
+# WireGuard is built but not released yet. (Tailscale needs nothing extra on the host side.)
+if [ "$ACTION" = install ] && [ "$MODE" = wireguard ] && [ "${HOMESTACK_EXPERIMENTAL_REMOTE:-0}" != 1 ]; then
+  echo "WireGuard is coming soon. To reach your VMs from anywhere today, use --mode tailscale."
   exit 1
 fi
 
@@ -114,6 +114,10 @@ preflight() {
     *) ok "Homestack folder isn't synced by iCloud" ;;
   esac
 
+  if [ "$MODE" = tailscale ]; then
+    if [ -d /Applications/Tailscale.app ] || command -v tailscale >/dev/null 2>&1; then ok "Tailscale is installed"
+    else warn "Tailscale isn't installed on this Mac" "Get it from tailscale.com/download or the App Store, sign in, then keep it running"; fi
+  fi
   if [ "$MODE" = local ]; then info "VMs run on this Mac: Remote Login isn't needed"
   elif nc -z -G 2 127.0.0.1 22 >/dev/null 2>&1; then ok "Remote Login is on"
   else

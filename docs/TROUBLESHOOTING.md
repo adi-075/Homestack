@@ -31,7 +31,15 @@ A leftover tunnel from a crash. The app now cleans it up on its own. If it ever 
 then run `pkill -f 127.0.0.1:17878` and reopen.
 
 **It worked at home but not at a café**
-Expected for now: remote access is coming soon. Both Macs must be on the same network.
+Away from home you need Tailscale: install it on both Macs, sign in to the same account, and set
+Settings → Connect → **Anywhere, with Tailscale**. See [INSTALL.md](INSTALL.md#use-your-vms-from-anywhere-tailscale).
+
+**Tailscale: "Couldn't find it"**
+Open Tailscale on both Macs and check they're signed in to the same account and show as connected. The host Mac
+must be awake. You can also type its name from the Tailscale menu (for example `my-mac.tail1234.ts.net`).
+
+**Tailscale connects but SSH is refused**
+Turn on Remote Login on the host Mac, and keep the "Tailscale SSH" option off (Homestack uses normal SSH).
 
 **Can't find the host Mac on the network**
 Make sure both Macs are on the same Wi-Fi (not a guest network) and the host Mac isn't asleep. In

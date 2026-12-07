@@ -5,10 +5,11 @@ import Network
 
 // MARK: - Feature switches
 
-/// Remote access (WireGuard, Tailscale, custom SSH host) is built but not yet tested enough
-/// to ship. While this is false the app is home Wi-Fi only and shows those modes as "coming soon".
+/// Tailscale is on. WireGuard and custom SSH hosts are built but not tested enough to ship yet,
+/// so they show as "coming soon".
 enum Features {
-    static let remoteAccess = false
+    static let wireguard = false
+    static let customHost = false
 }
 
 // MARK: - Connection modes
@@ -34,8 +35,9 @@ enum ConnectionMode: String, CaseIterable, Identifiable {
             return "Recommended if you work outside. Talks straight to your host Mac, no other servers. "
                 + "Needs one port forward on your home router. Invisible to internet scanners."
         case .tailscale:
-            return "Easiest from anywhere, even when your router can't forward ports. Uses Tailscale's servers "
-                + "to connect. Homestack uses normal SSH, not the Tailscale SSH feature."
+            return "Reach your host Mac from anywhere, with no router changes. Tailscale's servers help your "
+                + "Macs find each other; your traffic stays encrypted end to end. At home, Homestack still "
+                + "connects directly. Homestack uses normal SSH, not the Tailscale SSH feature."
         case .custom:
             return "For power users: use a host from your own ~/.ssh/config."
         }
@@ -50,10 +52,16 @@ enum ConnectionMode: String, CaseIterable, Identifiable {
         }
     }
 
-    static var tourChoices: [ConnectionMode] { [.home, .wireguard, .tailscale] }
+    static var tourChoices: [ConnectionMode] { [.home, .tailscale, .wireguard] }
 
     /// Modes people can pick right now.
-    var isAvailable: Bool { self == .home || Features.remoteAccess }
+    var isAvailable: Bool {
+        switch self {
+        case .home, .tailscale: return true
+        case .wireguard: return Features.wireguard
+        case .custom: return Features.customHost
+        }
+    }
 }
 
 // MARK: - Pairing code from the host Mac

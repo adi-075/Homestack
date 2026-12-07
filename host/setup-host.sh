@@ -70,7 +70,7 @@ esac
 printf '%s' "$TOKEN_HASH" | grep -Eq '^[0-9a-f]{64}$' || die "--token-hash must be 64 hex characters (from the guided tour)."
 [ -z "$HOST_TOKEN_HASH" ] || printf '%s' "$HOST_TOKEN_HASH" | grep -Eq '^[0-9a-f]{64}$' || die "--host-token-hash must be 64 hex characters."
 case "$MODE" in local|home|wireguard|tailscale) ;; *) die "--mode must be local, home, wireguard or tailscale." ;; esac
-if [ "$MODE" != home ] && [ "$MODE" != local ] && [ "${HOMESTACK_EXPERIMENTAL_REMOTE:-0}" != 1 ]; then
+if [ "$MODE" = wireguard ] && [ "${HOMESTACK_EXPERIMENTAL_REMOTE:-0}" != 1 ]; then
   die "Remote access ($MODE) is coming soon. This version supports --mode home (home Wi-Fi)."
 fi
 if [ "$MODE" = wireguard ]; then
