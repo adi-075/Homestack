@@ -101,6 +101,14 @@ struct Limits: Codable, Hashable {
     let distros: [DistroInfo]?
     let desktopMinMemoryGib: Double?
     let desktopMinDiskGib: Int?
+    let desktops: Bool?                     // false: this Mac is too small for desktop VMs
+    let desktopStyles: [DesktopStyleInfo]?  // XFCE, MATE, LXQt, KDE Plasma
+}
+
+struct DesktopStyleInfo: Codable, Hashable, Identifiable {
+    let id: String
+    let name: String
+    let minMemoryGib: Double
 }
 
 extension Limits {
@@ -114,6 +122,7 @@ struct VMSpec: Codable, Hashable {
     var kind: String? = nil
     var engine: String? = nil
     var distro: String? = nil
+    var desktop: String? = nil
 }
 
 struct DistroInfo: Codable, Hashable, Identifiable {
@@ -142,6 +151,7 @@ struct CreateVMRequest: Codable {
     let engine: String?
     let distro: String
     var sharedNetwork: Bool = false
+    var desktop: String? = nil  // desktop style, for desktop VMs
 }
 
 /// Whatever a finished job reports back (only the fields that action uses are set).

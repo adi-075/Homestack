@@ -65,6 +65,9 @@ class Config:
     ssh_port_base: int = 60100
     idle_stop_minutes: int = 30
     idle_cpu_pct: float = 5.0  # below this smoothed CPU (and nobody logged in) counts as idle
+    # Desktop VMs (a screen you open in Screen Sharing). "auto": only on Macs with 16 GB+ memory,
+    # 8+ cores and not a plain M1, since desktops are heavy. "on" or "off" overrides.
+    desktops: str = "auto"
     pressure_stop: bool = True  # stop the least recently used idle VM when macOS is low on memory
     block_lan: bool = True
     state_dir: Path = field(default_factory=lambda: Path("~/.local/state/homestack").expanduser())
@@ -72,6 +75,13 @@ class Config:
     # This Mac, measured when the config loads (0 = unknown).
     host_memory_gib: float = 0.0
     host_cpus: int = 0
+    host_chip: str = ""  # e.g. "Apple M1 Pro"
+
+    @property
+    def desktops_ok(self) -> bool:
+        if self.desktops in ("on", "off"):
+            return self.desktops == "on"
+        return desktop_capable(self.host_memory_gib, self.host_cpus, self.host_chip)
 
     def ssh_ports(self) -> list[int]:
         """Fixed pool of SSH ports. The jump user may only reach these."""
@@ -110,6 +120,20 @@ def host_specs() -> tuple[float, int]:
     return round(mem, 1), cpus
 
 
+def host_chip() -> str:
+    """CPU name, e.g. "Apple M2 Pro". Empty if unknown."""
+    try:
+        return subprocess.run(["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                              text=True, timeout=5, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def desktop_capable(memory_gib: float, cpus: int, chip: str) -> bool:
+    """Desktop VMs need a strong Mac: 16 GB+, 8+ cores, and not a plain (base) M1."""
+    return memory_gib >= 15.5 and cpus >= 8 and chip.strip() != "Apple M1"
+
+
 def auto_limits(memory_gib: float, cpus: int) -> dict:
     """VM limits that fit this Mac, leaving macOS enough room.
 
@@ -144,7 +168,7 @@ def load_config(path: Path | None = None) -> Config:
     raw.pop("template", None)  # pre-0.4 setting, replaced by `distros`
     if "state_dir" in raw:
         raw["state_dir"] = Path(raw["state_dir"]).expanduser()
-    cfg = Config(limits=limits, host_memory_gib=mem, host_cpus=cpus, **raw)
+    cfg = Config(limits=limits, host_memory_gib=mem, host_cpus=cpus, host_chip=host_chip(), **raw)
 
     if not valid_pubkey(cfg.authorized_key):
         raise ConfigError("authorized_key is not a valid SSH public key line.")
@@ -155,6 +179,8 @@ def load_config(path: Path | None = None) -> Config:
             "listen_host must be loopback. Homestack is reached through an SSH tunnel, "
             "never directly over the network."
         )
+    if cfg.desktops not in ("auto", "on", "off"):
+        raise ConfigError('desktops must be "auto", "on" or "off".')
     if cfg.vm_type not in ("vz", "qemu"):
         raise ConfigError("vm_type must be 'vz' or 'qemu'.")
     if not cfg.engines or any(e not in ("vz", "qemu") for e in cfg.engines) or cfg.vm_type not in cfg.engines:

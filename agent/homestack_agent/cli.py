@@ -39,6 +39,7 @@ vm_user = "dev"
 ssh_port_base = 60100        # VMs get 60100, 60101, ... (one per VM slot)
 idle_stop_minutes = 30       # 0 turns auto-stop off
 idle_cpu_pct = 5.0           # idle = nobody logged in AND average CPU below this
+desktops = "auto"            # desktop VMs: "auto" = only on Macs with 16 GB+, 8+ cores, not a plain M1
 pressure_stop = true         # when macOS runs low on memory, stop the least recently used idle VM
 block_lan = true             # VMs can reach the internet but not your home network
 

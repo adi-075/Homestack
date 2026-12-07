@@ -165,7 +165,7 @@ class Lima:
         self._run(["delete", "--force", name], timeout=180)
 
     def bootstrap(self, name: str, desktop: bool = False, vnc_password: str = "",
-                  shared_network: bool = False) -> None:
+                  shared_network: bool = False, desktop_style: str = "xfce") -> None:
         """Create the login user, harden SSH, enable firewall and auto-updates (+ desktop)."""
         self._check_name(name)
         key = self.cfg.authorized_key.strip()
@@ -173,12 +173,15 @@ class Lima:
             raise LimaError("authorized_key in config is invalid")
         if desktop and not (vnc_password.isalnum() and len(vnc_password) == 8):
             raise LimaError("bad VNC password")
+        if desktop_style not in ("xfce", "mate", "lxqt", "kde"):
+            raise LimaError("bad desktop style")
         script = resources.files("homestack_agent").joinpath("bootstrap.sh").read_text()
         script = (
             script.replace("@@VM_USER@@", self.cfg.vm_user)
             .replace("@@AUTHORIZED_KEY@@", key)
             .replace("@@BLOCK_LAN@@", "true" if self.cfg.block_lan else "false")
             .replace("@@DESKTOP@@", "true" if desktop else "false")
+            .replace("@@DESKTOP_STYLE@@", desktop_style)
             .replace("@@VNC_PASSWORD@@", vnc_password if desktop else "")
             .replace("@@SHARED_NET@@", "true" if shared_network else "false")
         )

@@ -6,6 +6,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **Desktop styles:** XFCE, MATE, LXQt or KDE Plasma (4 GB+) for desktop VMs on Ubuntu, Debian and Fedora.
+- **Simpler docs:** a 3-step start in the README, a shorter install guide, a new
+  [How to use Homestack](docs/GUIDE.md) page, and a quick-fix table in Troubleshooting.
 - **VM sizes follow your Mac.** Homestack reads the host Mac's memory and cores. VMs can use all
   cores but one, and memory up to what macOS can spare (a quarter is kept, at least 3 GB:
   8 GB → 5, 16 GB → 12, 32 GB → 24). Existing installs switch over on update unless you changed those numbers.
@@ -19,6 +22,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 - The installer checks that Tailscale is installed when you choose `--mode tailscale`.
 
 ### Changed
+- Desktop VMs are offered only on Macs with 16 GB+ memory, 8+ cores, and newer than a plain M1, since
+  desktops are heavy. Existing desktop VMs keep working. Override with `desktops = "on"` or `"off"` in the agent config.
 - Docs make clear that a second Mac is optional.
 
 ### Fixed
@@ -32,6 +37,8 @@ and versions follow [Semantic Versioning](https://semver.org).
   (it used to vanish, so the VM seemed to disappear for no reason).
 - The memory guard stopped VMs too eagerly on 8 GB Macs, even one you had just created. It now
   acts only on critical memory pressure lasting about 3 minutes and spares VMs used in the last 15 minutes.
+- Keychain no longer asks for your password after every update: builds are signed with a local key
+  that stays the same (made once, kept in your login keychain). It asks one last time after this update.
 - Arch Linux is hidden on Apple Silicon Macs: Lima's Arch image doesn't boot there, so creating it always failed.
 
 ## [0.6.0] - 2026-12-07

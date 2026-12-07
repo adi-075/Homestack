@@ -721,3 +721,40 @@ def test_arch_hidden_on_apple_silicon(client, monkeypatch):
     assert "arch" not in {d["id"] for d in svc.limits()["distros"]}
     r = c.post("/v1/vms", json={"name": "archy", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "distro": "arch"})
     assert r.status_code == 400 and "Apple Silicon" in r.json()["detail"]
+
+
+# -- desktops: only on strong Macs; styles ---------------------------------------------------------
+def test_desktop_gate():
+    from homestack_agent.config import desktop_capable
+    assert not desktop_capable(8, 8, "Apple M1")
+    assert not desktop_capable(16, 8, "Apple M1")        # plain M1, even with 16 GB
+    assert not desktop_capable(8, 8, "Apple M2")         # too little memory
+    assert not desktop_capable(16, 4, "Apple M2")        # too few cores
+    assert desktop_capable(16, 10, "Apple M1 Pro")
+    assert desktop_capable(16, 8, "Apple M2")
+    assert desktop_capable(32, 12, "Apple M3 Pro")
+
+
+def test_desktops_off_hides_and_refuses(client):
+    c, svc = client
+    object.__setattr__(svc.cfg, "desktops", "off")
+    lim = c.get("/v1/limits").json()
+    assert lim["desktops"] is False and lim["desktop_styles"] == []
+    r = c.post("/v1/vms", json={"name": "d1", "cpus": 2, "memory_gib": 2, "disk_gib": 20, "kind": "desktop"})
+    assert r.status_code == 400 and "stronger Mac" in r.json()["detail"]
+    wait_job(c, c.headers, create(c, "srv", mem=1).json()["id"])  # servers still fine
+
+
+def test_desktop_styles(client, env):
+    c, svc = client
+    lim = c.get("/v1/limits").json()
+    assert [d["id"] for d in lim["desktop_styles"]] == ["xfce", "mate", "lxqt", "kde"]
+    r = c.post("/v1/vms", json={"name": "k1", "cpus": 2, "memory_gib": 2, "disk_gib": 20,
+                                "kind": "desktop", "desktop": "kde"})
+    assert r.status_code == 400 and "KDE Plasma needs at least 4" in r.json()["detail"]
+    r = c.post("/v1/vms", json={"name": "m1", "cpus": 2, "memory_gib": 2, "disk_gib": 20,
+                                "kind": "desktop", "desktop": "mate"})
+    assert wait_job(c, c.headers, r.json()["id"])["state"] == "done"
+    script = (env["tmp"] / "lima.json.bootstrap").read_text()
+    assert 'DESKTOP_STYLE="mate"' in script
+    assert svc.store.vm_meta("m1")["desktop_style"] == "mate"

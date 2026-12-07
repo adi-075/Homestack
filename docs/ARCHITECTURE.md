@@ -53,7 +53,7 @@ Restores copy it back the same way, after saving the current disk as an automati
 
 ## Files on disk
 
-See "What Homestack puts on your Macs" in the [README](../README.md#what-homestack-puts-on-your-macs).
+See "Removing Homestack" in the [install guide](INSTALL.md#removing-homestack).
 
 ## Feature flags
 

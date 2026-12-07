@@ -26,6 +26,7 @@ class VMSpec(BaseModel):
     kind: Literal["server", "desktop"] = "server"
     engine: Literal["vz", "qemu"] | None = None
     distro: str = "ubuntu"
+    desktop: Literal["xfce", "mate", "lxqt", "kde"] = "xfce"  # desktop style, for desktop VMs
     shared_network: bool = False  # join the private network shared by Homestack VMs
 
 
@@ -227,7 +228,7 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
     def create_vm(body: CreateVM):
         job = service.create_vm(body.name, body.cpus, body.memory_gib, body.disk_gib,
                                 kind=body.kind, engine=body.engine, distro=body.distro,
-                                shared_network=body.shared_network)
+                                shared_network=body.shared_network, desktop=body.desktop)
         return job.to_dict()
 
     @app.post("/v1/vms/{name}/start", status_code=202, dependencies=A)
@@ -365,7 +366,8 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
             raise HTTPException(409, "Schedule limit reached (50).")
         if body.action == "create":
             sp = body.spec
-            service.check_create(body.vm, sp.cpus, sp.memory_gib, sp.disk_gib, sp.kind, sp.engine, sp.distro)
+            service.check_create(body.vm, sp.cpus, sp.memory_gib, sp.disk_gib, sp.kind, sp.engine, sp.distro,
+                                 desktop=sp.desktop)
         sid = uuid.uuid4().hex[:10]
         sched = body.model_dump(exclude_none=True)
         sched.update(id=sid, enabled=True, created=time.time())
