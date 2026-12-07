@@ -56,8 +56,24 @@ Pick **On another Mac**. On that Mac, turn on **Remote Login** (System Settings 
 3. **Paste the pairing code** back into the tour.
 4. **Test.** The tour checks each step (network, SSH, agent) and tells you exactly what failed, if anything.
 
-> Remote access from outside your home (WireGuard / Tailscale) is **coming soon**. For now, both Macs must be on
-> the same network.
+### Use your VMs from anywhere (Tailscale)
+
+Want the host Mac's VMs (shells, desktop screens, everything) when you're away from home? Use **Tailscale**:
+
+1. Install [Tailscale](https://tailscale.com/download) on **both** Macs and sign in to the **same account**.
+   Keep the "Tailscale SSH" option off; Homestack uses normal SSH.
+2. In the tour's "How will you reach your host Mac?" step, pick **Anywhere, with Tailscale**
+   (or later: Settings → Connect → Anywhere, with Tailscale).
+3. Click **Find** next to the Tailscale name. Homestack looks it up from Tailscale; you can also type it,
+   for example `my-mac` or `my-mac.tail1234.ts.net`.
+
+At home, Homestack still connects directly over your home network; away, it goes through Tailscale. No router
+changes. A desktop VM's screen opens in Screen Sharing exactly as at home.
+
+Already set up for home only? Nothing changes on the host Mac: install Tailscale on both Macs and switch the
+Connect setting.
+
+> WireGuard (a direct option with no outside servers) is built and coming soon. You can switch from one Mac to two later.
 
 ## 3. Optional: AI tools
 
@@ -68,18 +84,18 @@ Done. Click **New VM** to create your first one. The first VM of each distro dow
 
 ## Updating
 
-Run this on each Mac you use:
+Run this in your Homestack folder (with two Macs, on both):
 
 ```bash
 cd ~/Developer/Homestack && ./update.sh
 ```
 
-It pulls the latest code, rebuilds the app, and on the host Mac also updates the agent, Lima and QEMU.
+It pulls the latest code, rebuilds the app, and on the Mac that runs your VMs it also updates the agent, Lima and QEMU.
 Your VMs and settings are kept.
 
 ## Checking and repairing
 
-On the host Mac:
+On the Mac that runs your VMs:
 
 ```bash
 ./host/install.sh --check    # report only, changes nothing

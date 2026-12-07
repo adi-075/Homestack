@@ -8,8 +8,9 @@ Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Layout
 
 ```
-agent/   Python agent on the host Mac: API, scheduler, usage tracker, `homestack` CLI, web page
-app/     SwiftUI menu bar app for the client Mac (Swift package)
+agent/   Python agent (runs as the vmhost user): API, scheduler, usage tracker, `homestack` CLI, web page
+app/     SwiftUI menu bar app (Swift package)
+mcp/     MCP server for AI tools (one Python file, no dependencies)
 host/    install.sh (checks + installs + verifies), setup-host.sh, uninstall-host.sh
 docs/    Install, troubleshooting, architecture, security model, images
 ```

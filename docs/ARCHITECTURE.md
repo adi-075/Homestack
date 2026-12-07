@@ -20,12 +20,12 @@ Homestack app ──HTTP (token)──▶ 127.0.0.1:7878 agent ──limactl─�
 Two Macs:
 
 ```
-client Mac app ──ssh (key, pinned host key)──▶ hsjump ──tunnel──▶ 127.0.0.1:7878 agent ──limactl──▶ VM
+Homestack app ──ssh (key, pinned host key)──▶ hsjump ──tunnel──▶ 127.0.0.1:7878 agent ──limactl──▶ VM
 ```
 
 - The agent only listens on `127.0.0.1` and on a private Unix socket (mode 600) for the `homestack` CLI.
 - `hsjump` has a forced command (`/usr/bin/false`) and `permitopen` rules. It can only open tunnels to the agent and to VM SSH ports.
-- Every API call needs a token. The host Mac stores only its SHA-256 hash.
+- Every API call needs a token. The agent stores only its SHA-256 hash.
 - The app polls only while its menu is open, and closes the tunnel after 5 idle minutes.
 
 ## Agent internals

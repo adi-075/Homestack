@@ -4,10 +4,10 @@
 
 | What | How |
 |---|---|
-| Homestack on either Mac | `./update.sh` (client Mac: rebuilds the app; host Mac: runs `host/install.sh --update`) |
+| Homestack | `./update.sh` rebuilds the app and, on the Mac that runs your VMs, also runs `host/install.sh --update`. With two Macs, run it on both. |
 | Lima and QEMU | `./host/install.sh --update` upgrades them with Homebrew |
 | Inside VMs | Most distros install security updates on their own. **Install updates** (per VM or all) and **Update** schedules cover the rest, restarting only if needed |
-| Version check | The menu shows a note when the client Mac app and the host Mac are on different versions |
+| Version check | With two Macs, the menu shows a note when they're on different versions |
 
 ## Planned: automatic updates from GitHub (placeholder)
 

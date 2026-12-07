@@ -40,10 +40,11 @@ Homestack is **early software (v0.6.0, alpha)** made by one developer. Here's ex
 
 | | |
 |---|---|
-| ✅ **Tested on real hardware** | An 8 GB M1 Mac as host and a second Mac as client, current macOS, home Wi-Fi, Ubuntu server VMs on Apple Virtualization (v0.5) |
+| ✅ **Tested on real hardware** | Two-Mac setup (an 8 GB M1 Mac as host), current macOS, home Wi-Fi, Ubuntu server VMs on Apple Virtualization (v0.5) |
 | 🧪 **New in 0.6, covered by automated tests, not yet tried on real hardware** | Same-Mac setup, snapshots and rollback, clones, .hsvm export/import, shared network, port forwarding, the resource monitor, the MCP server |
 | 🧪 **Built and unit-tested, not yet tried on real hardware** | Debian, Fedora, AlmaLinux, CentOS Stream, Arch and openSUSE VMs; desktop VMs; the QEMU engine; schedules |
-| 🔜 **Coming soon** | Reaching a host Mac from outside your home (WireGuard and Tailscale modes are built but switched off until they're tested); signed downloads; automatic updates |
+| 🧪 **New, not yet tried on real hardware** | Using a host Mac's VMs from anywhere with **Tailscale** |
+| 🔜 **Coming soon** | WireGuard (direct, no outside servers; built but switched off until tested); signed downloads; automatic updates |
 | 📵 **No telemetry** | Homestack sends nothing anywhere. It only talks to your own Mac(s) and, when you create a VM, downloads the distro's image (via Lima). |
 | 🧰 **Build from source** | There's no signed download yet ([why](#why-build-from-source)). Building takes one command and about a minute. |
 
@@ -136,7 +137,7 @@ everything goes through SSH as a locked-down jump user that can only open tunnel
 |---|---|
 | **Mac** | Apple silicon recommended (M1 or later), macOS 13 or later, 8 GB+ RAM, 40 GB+ free disk |
 | **Tools** | Apple Command Line Tools (`xcode-select --install`) and [Homebrew](https://brew.sh) (the installer offers to install it) |
-| **Optional second Mac** | Any Mac on the same home network. It hosts the VMs and should stay plugged in and awake. |
+| **Second Mac (optional, not needed)** | Any Mac on the same home network. It hosts the VMs and should stay plugged in and awake. |
 
 ## Install
 
@@ -175,16 +176,16 @@ $ homestack --help       # everything else
 ## Updating
 
 ```bash
-cd ~/Developer/Homestack && ./update.sh   # on each Mac you use; keeps your VMs, snapshots and settings
+cd ~/Developer/Homestack && ./update.sh   # keeps your VMs, snapshots and settings (with two Macs, run it on both)
 ```
 
 Something off? `./host/install.sh --repair` checks everything and fixes what it safely can.
 
 ## What Homestack puts on your Macs
 
-**The Mac that hosts VMs:** a hidden non-admin user `vmhost` (holds the agent and every VM, snapshot, export,
-setting and log) and one startup file at `/Library/LaunchDaemons/dev.homestack.agent.plist`. With a separate
-client Mac, there's also a hidden `hsjump` user that holds one key file. Nothing goes into `/opt`,
+**The Mac that runs your VMs** (usually the one you use): a hidden non-admin user `vmhost` (holds the agent and every VM, snapshot, export,
+setting and log) and one startup file at `/Library/LaunchDaemons/dev.homestack.agent.plist`. Only if you use a separate
+host Mac, there's also a hidden `hsjump` user that holds one key file. Nothing goes into `/opt`,
 `/usr/local` or `/etc`, and your own account is never touched.
 
 **The Mac you use:** the app, one folder (`~/Library/Application Support/Homestack`) and up to two Keychain items.
@@ -216,8 +217,10 @@ else's system, so only import files from people you trust. <a href="docs/SHARING
 Apple Virtualization unless you need something only QEMU does. It's faster and lighter.
 </details>
 <details><summary><b>Can I reach my VMs from outside my home?</b></summary>
-Not yet. WireGuard (straight to your host Mac, no third-party servers) and Tailscale modes are built and will be
-switched on once they're tested.
+If they run on the Mac you carry, they're always with you. If they run on a host Mac at home, yes: with
+<b>Tailscale</b> on both Macs, shells and desktop screens work from anywhere, with no router changes. At home, Homestack
+still connects directly. <a href="docs/INSTALL.md#use-your-vms-from-anywhere-tailscale">Set up →</a>
+WireGuard (direct, no outside servers) is coming soon.
 </details>
 <details><summary><b>Windows or macOS guests?</b></summary>
 Not yet. Linux only for now.
@@ -229,7 +232,8 @@ No. See <a href="THIRD_PARTY_NOTICES.md">trademarks and third-party notices</a>.
 ## Roadmap
 
 - [x] Same-Mac setup, snapshots, rollback, clones, `.hsvm` sharing, MCP server, resource monitor (0.6)
-- [ ] Remote access: WireGuard and Tailscale modes (built, being tested)
+- [x] Use a host Mac's VMs from anywhere with Tailscale
+- [ ] WireGuard mode (built, being tested)
 - [ ] Memory save states (pause and resume exactly where you left off)
 - [ ] Templates (Docker, k3s, Postgres, dev boxes)
 - [ ] Backups to an external drive

@@ -180,6 +180,11 @@ final class AppState: ObservableObject {
             route = "WireGuard"
             return SSHConfig.Jump(hostName: "10.66.0.1", hostKey: key)
         case .tailscale:
+            // At home, go straight over the local network; anywhere else, through Tailscale.
+            if TunnelManager.isSafeHost(lanHost), await Reach.canConnect(host: lanHost, port: 22, timeout: 1.0) {
+                route = "home network"
+                return SSHConfig.Jump(hostName: lanHost, hostKey: key)
+            }
             route = "Tailscale"
             return SSHConfig.Jump(hostName: tailscaleHost, hostKey: key)
         case .custom:

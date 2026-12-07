@@ -1,6 +1,6 @@
 # homestack-agent
 
-The host Mac side of [Homestack](../README.md). A small, locked-down API that
+The VM side of [Homestack](../README.md), running on the Mac that hosts your VMs. A small, locked-down API that
 creates, starts, stops, deletes, updates and schedules Linux VMs with Lima.
 
 ```bash

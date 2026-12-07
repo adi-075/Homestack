@@ -8,7 +8,7 @@ Tools. No packages to install, no servers, no accounts.
 
 ## Set it up
 
-First set up Homestack with the guided tour (same Mac or two Macs). Then:
+First set up Homestack with the guided tour (on this Mac, or with a separate host Mac). Then:
 
 **Claude Code**
 
@@ -63,7 +63,7 @@ In this order:
 
 1. `HOMESTACK_AGENT_URL` and `HOMESTACK_TOKEN` environment variables, if you set them.
 2. **Same Mac:** the agent on `127.0.0.1:7878`, using the key the installer put in your Keychain.
-3. **Two Macs:** its own SSH tunnel to the host Mac, using the Homestack app's SSH settings and Keychain key.
+3. **Separate host Mac:** its own SSH tunnel to the host Mac, using the Homestack app's SSH settings and Keychain key.
 
 It never listens on a port itself; it only talks over stdin/stdout to the app that started it.
 

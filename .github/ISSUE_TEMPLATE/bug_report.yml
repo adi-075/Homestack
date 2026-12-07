@@ -17,22 +17,28 @@ body:
     id: where
     attributes:
       label: Where?
-      options: [client Mac app, host Mac host menu, Installer / scripts, Agent / VMs, Web page, Docs]
+      options: [Menu bar app, Host tools, Installer / scripts, Agent / VMs, MCP server (AI tools), Web page, Docs]
+    validations: { required: true }
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Setup
+      options: [VMs on the same Mac, VMs on a separate host Mac]
     validations: { required: true }
   - type: textarea
     id: check
     attributes:
       label: Health check output
-      description: On the host Mac, run `./host/install.sh --check` and paste the result. It has no secrets in it.
+      description: On the Mac that runs your VMs, run `./host/install.sh --check` and paste the result. It has no secrets in it.
       render: text
   - type: input
     id: versions
     attributes:
       label: Versions
-      placeholder: "Homestack 0.5.0 · macOS 15.2 (host) / 15.1 (client) · Lima 1.0.3"
+      placeholder: "Homestack 0.6.0 · macOS 15.2 · Lima 1.0.3"
     validations: { required: true }
   - type: input
     id: hardware
     attributes:
-      label: Host Mac model
+      label: Mac model (the one running the VMs)
       placeholder: "M1, 8 GB, 256 GB"

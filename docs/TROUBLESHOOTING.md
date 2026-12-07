@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the health check on the host Mac. It finds and explains most problems:
+Start with the health check on the Mac that runs your VMs (usually the Mac you're using). It finds and explains most problems:
 
 ```bash
 cd ~/Developer/Homestack && ./host/install.sh --check
@@ -9,7 +9,10 @@ cd ~/Developer/Homestack && ./host/install.sh --check
 `--repair` fixes what it safely can. Still stuck? [Open an issue](https://github.com/adi-075/Homestack/issues/new/choose)
 and paste the `--check` output (it contains no secrets).
 
-## Connecting
+## Two-Mac setups: connecting
+
+These only apply if your VMs run on a separate host Mac. With VMs on the same Mac, there's no SSH tunnel to break.
+
 
 **"Connection closed" right after the key is accepted**
 macOS refuses logins for users whose shell isn't in `/etc/shells`. Homestack ≥ 0.4 sets `hsjump`'s
@@ -28,16 +31,24 @@ A leftover tunnel from a crash. The app now cleans it up on its own. If it ever 
 then run `pkill -f 127.0.0.1:17878` and reopen.
 
 **It worked at home but not at a café**
-Expected for now: remote access is coming soon. Both Macs must be on the same network.
+Away from home you need Tailscale: install it on both Macs, sign in to the same account, and set
+Settings → Connect → **Anywhere, with Tailscale**. See [INSTALL.md](INSTALL.md#use-your-vms-from-anywhere-tailscale).
+
+**Tailscale: "Couldn't find it"**
+Open Tailscale on both Macs and check they're signed in to the same account and show as connected. The host Mac
+must be awake. You can also type its name from the Tailscale menu (for example `my-mac.tail1234.ts.net`).
+
+**Tailscale connects but SSH is refused**
+Turn on Remote Login on the host Mac, and keep the "Tailscale SSH" option off (Homestack uses normal SSH).
 
 **Can't find the host Mac on the network**
 Make sure both Macs are on the same Wi-Fi (not a guest network) and the host Mac isn't asleep. In
 System Settings → Energy on the host Mac, turn on "Prevent automatic sleeping" and "Wake for network access".
 
-## The host menu on the host Mac
+## The menu bar icon
 
-**I don't see the Homestack icon on the host Mac**
-Run `./host/install.sh --repair` on the host Mac. It builds the menu app, installs it, opens it, and sets it to open at
+**I don't see the Homestack icon**
+Run `./host/install.sh --repair` on the Mac that runs your VMs. It builds the menu app, installs it, opens it, and sets it to open at
 login. It needs the Command Line Tools (`xcode-select --install`). If the menu bar is crowded (especially with a notch),
 the icon can hide behind other icons. Quit a few menu bar apps to check.
 
@@ -45,7 +56,7 @@ the icon can hide behind other icons. Quit a few menu bar apps to check.
 Click **Always Allow**. Each local build gets a new signature, so macOS may ask once after an update.
 `--repair` and `--update` re-grant access for you.
 
-**Headless host Mac, no menu wanted**
+**A separate host Mac with no screen, no menu wanted**
 Run the installer with `HOMESTACK_NO_MENU=1`.
 
 ## VMs
@@ -58,7 +69,7 @@ Homestack keeps free space for macOS and counts each VM's maximum disk size. Del
 the size when creating. VM disks are thin: a 20 GB disk uses about 2-3 GB at first.
 
 **A VM stopped on its own**
-That's idle auto-stop (no sessions and low CPU for 30 minutes) or memory pressure on the host Mac.
+That's idle auto-stop (no sessions and low CPU for 30 minutes) or memory pressure on the Mac that runs the VMs.
 Change the timeout in the agent settings, or start it again.
 
 **Screen Sharing shows a black screen**
@@ -69,7 +80,7 @@ Give a new desktop VM a minute after it starts. If it stays black, use **Restart
 **`swift build` fails with a macro or `@State` error**
 You need the Command Line Tools from macOS 13 or later. Run `softwareupdate --list` and install updates.
 
-**The build is slow or files appear on my other Mac**
+**The build is slow, or files show up on my other devices**
 The project is in an iCloud-synced folder. Move it to `~/Developer`.
 
 ## Snapshots, clones and sharing
