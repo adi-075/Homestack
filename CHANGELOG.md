@@ -27,6 +27,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 - Desktop VMs failed to create on newer Ubuntu, which moved `vncpasswd` into the `tigervnc-tools` package.
 - When creating a VM fails, the menu now says why and keeps the message until you close it
   (it used to vanish, so the VM seemed to disappear for no reason).
+- The memory guard stopped VMs too eagerly on 8 GB Macs, even one you had just created. It now
+  acts only on critical memory pressure lasting about 3 minutes and spares VMs used in the last 15 minutes.
 
 ## [0.6.0] - 2026-12-07
 
