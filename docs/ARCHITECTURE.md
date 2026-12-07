@@ -49,7 +49,7 @@ for the whole idle window. Busy builds aren't stopped.
 Restores copy it back the same way, after saving the current disk as an automatic snapshot. Each VM keeps
 `limits.max_snapshots` snapshots; automatic ones are pruned first. Clones and exports use the same copies.
 
-**Memory pressure:** when macOS reports pressure, the agent stops the least recently used idle VM first.
+**Memory pressure:** when macOS reports *critical* memory pressure for about 3 minutes, the agent stops the least recently used idle VM. VMs used in the last 15 minutes and VMs set to **Keep awake** are left alone.
 
 ## Files on disk
 

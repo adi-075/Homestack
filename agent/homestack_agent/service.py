@@ -28,6 +28,7 @@ from .validation import valid_name
 
 log = logging.getLogger("homestack.service")
 audit = logging.getLogger("homestack.audit")
+PRESSURE_GRACE_SECONDS = 15 * 60  # memory guard leaves VMs used this recently alone
 
 
 class ServiceError(Exception):
@@ -379,21 +380,27 @@ class Service:
         return stopped
 
     def relieve_pressure(self, level: int | None = None) -> str | None:
-        """If macOS is short on memory twice in a row, stop the least recently used idle VM."""
+        """If macOS is critically short on memory 3 checks in a row, stop the least recently used idle VM.
+
+        Only "critical" counts: macOS reports "warning" often on 8 GB Macs and copes fine (it
+        compresses memory). VMs used in the last few minutes, like one you just made, are spared.
+        """
         if not self.cfg.pressure_stop:
             return None
         level = host_memory_pressure() if level is None else level
-        if level is None or level < 2:
+        if level is None or level < 4:
             self._pressure_hits = 0
             return None
         self._pressure_hits += 1
-        if self._pressure_hits < 2:
+        if self._pressure_hits < 3:
             return None
+        recent = time.time() - PRESSURE_GRACE_SECONDS
         candidates = []
         for vm in self.lima.list():
             meta = self.store.vm_meta(vm.name)
             u = self.usage.get(vm.name)
             if (vm.status != "Running" or not meta or meta.get("keep_awake")
+                    or float(meta.get("last_active") or 0) > recent
                     or self._vm_lock(vm.name).locked() or (u and u.sessions > 0)):
                 continue
             candidates.append((float(meta.get("last_active", 0)), vm.name))

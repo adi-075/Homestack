@@ -277,9 +277,22 @@ def test_pressure_stops_lru(client):
     svc.sample_usage()
     svc.store.set_vm_meta("old", last_active=100)
     svc.store.set_vm_meta("new", last_active=200)
-    assert svc.relieve_pressure(level=2) is None  # one warning isn't enough
-    assert svc.relieve_pressure(level=2) == "old"
+    assert svc.relieve_pressure(level=2) is None  # "warning" is normal on 8 GB Macs: never acts
+    assert svc.relieve_pressure(level=2) is None
+    assert svc.relieve_pressure(level=4) is None  # critical, but only once so far
+    assert svc.relieve_pressure(level=4) is None
+    assert svc.relieve_pressure(level=4) == "old"
     assert svc.relieve_pressure(level=1) is None  # back to normal resets
+
+
+def test_pressure_spares_just_used_vms(client):
+    import time as _t
+    c, svc = client
+    wait_job(c, c.headers, create(c, "fresh", mem=1).json()["id"])
+    svc.sample_usage()
+    svc.store.set_vm_meta("fresh", last_active=_t.time())  # just made
+    for _ in range(5):
+        assert svc.relieve_pressure(level=4) is None
 
 
 # -- desktop VMs & engines ----------------------------------------------------------------------

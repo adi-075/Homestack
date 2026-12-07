@@ -69,7 +69,7 @@ Homestack keeps free space for macOS and counts each VM's maximum disk size. Del
 the size when creating. VM disks are thin: a 20 GB disk uses about 2-3 GB at first.
 
 **A VM stopped on its own**
-That's idle auto-stop (no sessions and low CPU for 30 minutes) or memory pressure on the Mac that runs the VMs.
+That's idle auto-stop (no sessions and low CPU for 30 minutes) or memory pressure on the Mac that runs the VMs. Turn on **Keep awake** in the VM's ⋯ menu to stop both.
 Change the timeout in the agent settings, or start it again.
 
 **Screen Sharing shows a black screen**
