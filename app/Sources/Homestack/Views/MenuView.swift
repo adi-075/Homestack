@@ -122,6 +122,8 @@ struct MenuView: View {
             Menu {
                 Button("Import a VM (.hsvm)…") { state.importVM() }
                     .disabled(!state.isOnline)
+                Button("Import a disk image (.qcow2, .vmdk, .ova…)…") { state.importImage() }
+                    .disabled(!state.isOnline)
                 Button("Install updates on all running VMs") { Task { await state.updateAll(reboot: false) } }
                     .disabled(!state.isOnline)
                 Divider()

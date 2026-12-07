@@ -485,7 +485,7 @@ class Service:
             raise ServiceError(f"No VM named '{name}'.", 404)
         sid = uuid.uuid4().hex[:8]
         folder = self._snap_root(name) / sid
-        disks.cow_copy(self._instance_dir(vm) / "diffdisk", folder / "diffdisk")
+        disks.cow_copy(disks.main_disk(self._instance_dir(vm)), folder / "diffdisk")
         snap = {"id": sid, "label": label[:80], "created": time.time(), "auto": auto,
                 "size_gib": disks.allocated_gib(folder)}
         snaps = self.store.vm_meta(name).get("snapshots", []) + [snap]
@@ -527,7 +527,7 @@ class Service:
         def restore():
             # Safety net: save the current state first, so a restore can be undone too.
             self._snapshot_now(name, f"Before restoring '{snap['label']}'", auto=True, keep=sid)
-            target = self._instance_dir(vm) / "diffdisk"
+            target = disks.main_disk(self._instance_dir(vm))
             target.unlink(missing_ok=True)
             disks.cow_copy(self._snap_root(name) / sid / "diffdisk", target)
             return {"restored": sid}
@@ -575,7 +575,7 @@ class Service:
                     def copy():
                         self.lima.create(dst, vm.cpus, vm.memory_gib, int(round(vm.disk_gib)), port,
                                          meta.get("engine") or vm.vm_type or self.cfg.vm_type,
-                                         DISTROS[meta.get("distro", DEFAULT_DISTRO)].template,
+                                         DISTROS.get(meta.get("distro", ""), DISTROS[DEFAULT_DISTRO]).template,
                                          shared_network=meta.get("network") == "shared")
                         new = self.lima.get(dst)
                         disks.adopt_disks(self._instance_dir(vm), self._instance_dir(new))
@@ -605,8 +605,13 @@ class Service:
             out = self._exports_dir() / f"{name}-{stamp}.hsvm"
             try:
                 def copy():
-                    for f in ("basedisk", "diffdisk"):
-                        disks.cow_copy(self._instance_dir(vm) / f, staging / f)
+                    inst = self._instance_dir(vm)
+                    disks.cow_copy(disks.main_disk(inst), staging / "diffdisk")
+                    if (inst / "basedisk").exists() and not disks.single_disk_layout(inst):
+                        disks.cow_copy(inst / "basedisk", staging / "basedisk")
+                    else:  # Lima 2.1+: one standalone disk; the package keeps an empty base
+                        staging.mkdir(parents=True, exist_ok=True)
+                        (staging / "basedisk").write_bytes(b"")
                 self._while_stopped(name, copy)
                 info = {
                     "format": disks.HSVM_FORMAT, "homestack": __version__, "name": name,
@@ -671,8 +676,8 @@ class Service:
             try:
                 pkg = disks.inspect_package(upload)
                 m = pkg["meta"]
-                distro = m.get("distro") if m.get("distro") in DISTROS else None
-                if distro is None or distro not in self.cfg.distros:
+                distro = m.get("distro") if m.get("distro") in DISTROS or m.get("distro") == "other" else None
+                if distro is None or (distro != "other" and distro not in self.cfg.distros):
                     raise ServiceError("This VM's distro isn't available on this host.")
                 kind = m.get("kind") if m.get("kind") in ("server", "desktop") else "server"
                 engine = m.get("engine") if m.get("engine") in self.cfg.engines else self.cfg.vm_type
@@ -695,7 +700,8 @@ class Service:
                     raise ServiceError("This VM uses a QEMU disk. Turn on the QEMU engine to import it.")
                 vnc = str(m.get("vnc_password", ""))
                 vnc = vnc if (kind == "desktop" and vnc.isalnum() and len(vnc) == 8) else ""
-                self.lima.create(name, cpus, mem, disk_gib, port, engine, DISTROS[distro].template,
+                self.lima.create(name, cpus, mem, disk_gib, port, engine,
+                                 DISTROS.get(distro, DISTROS[DEFAULT_DISTRO]).template,
                                  shared_network=m.get("network") == "shared")
                 created = True
                 disks.adopt_disks(staging, self._instance_dir(self.lima.get(name)))
@@ -706,6 +712,99 @@ class Service:
                                        network=m.get("network", "isolated"), imported=time.time(),
                                        importing=False, last_active=time.time())
                 return {"vm": name}
+            except Exception as e:
+                if created:
+                    try:
+                        self.lima.delete(name)
+                    except LimaError:
+                        pass
+                self.store.drop_vm(name)
+                if isinstance(e, disks.DiskError):
+                    raise ServiceError(str(e)) from e
+                raise
+            finally:
+                upload.unlink(missing_ok=True)
+                shutil.rmtree(staging, ignore_errors=True)
+
+        return self._submit("import", name, work, source)
+
+    # -- import a standard disk image ------------------------------------------------------
+    def new_image_upload_path(self, ext: str) -> Path:
+        d = self._imports_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        os_chmod(d)
+        return d / f"image-{uuid.uuid4().hex[:12]}{ext}"
+
+    def import_image(self, upload: Path, name: str, cpus: int, memory_gib: float, disk_gib: int,
+                     engine: str | None = None, shared_network: bool = False, source: str = "api") -> Job:
+        """Make a server VM from a standard disk image (cloud image, VirtualBox, VMware, Hyper-V, .ova).
+
+        The image is untrusted: it's probed with an explicit format, refused if it points at other
+        files, converted to a plain raw disk, and checked for a 64-bit ARM (UEFI) bootloader before it
+        boots. It must have cloud-init (cloud images do) so Homestack can add your login.
+        """
+        lim = self.cfg.limits
+        engine = engine or self.cfg.vm_type
+        try:
+            self.check_create(name, cpus, memory_gib, max(disk_gib, lim.min_disk_gib), "server", engine)
+            with self._create_lock:
+                port = self._reserve(name, disk_gib)
+                self.store.set_vm_meta(name, ssh_port=port, created=time.time(), last_active=time.time(),
+                                       importing=True, kind="server", engine=engine,
+                                       network="shared" if shared_network else "isolated")
+        except ServiceError:
+            upload.unlink(missing_ok=True)
+            raise
+        staging = upload.with_suffix(".d")
+
+        def work():
+            created = False
+            try:
+                staging.mkdir(parents=True, exist_ok=True)
+                src = upload
+                if upload.suffix == ".ova":
+                    src = disks.extract_ova(upload, staging, lim.max_import_gib * 1024**3)
+                    upload.unlink(missing_ok=True)
+                info = disks.probe_image(src)
+                if info["virtual_gib"] > lim.max_disk_gib + 0.5:
+                    raise ServiceError(f"This disk is {info['virtual_gib']:.0f} GiB, over this Mac's limit of "
+                                       f"{lim.max_disk_gib} GiB.")
+                size = max(disk_gib, int(info["virtual_gib"] + 0.999), lim.min_disk_gib)
+                self._check_disk_room(size)
+                raw = staging / "diffdisk"
+                disks.convert_to_raw(src, info["format"], raw)
+                src.unlink(missing_ok=True)
+                upload.unlink(missing_ok=True)
+                arch = disks.boot_arch(raw)
+                host = "aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
+                if arch is None:
+                    raise ServiceError("This disk has no UEFI bootloader, so it can't boot here. Use a cloud image "
+                                       "(Ubuntu, Debian and Fedora publish ARM64 ones), or a VM made with UEFI.")
+                if arch != host:
+                    raise ServiceError("This disk is for Intel/AMD PCs (x86_64) and can't run on this Mac. "
+                                       "Get the ARM64 (aarch64) version of the image instead.")
+                disks.grow_raw(raw, size)
+                (staging / "basedisk").write_bytes(b"")
+                self.lima.create(name, cpus, memory_gib, size, port, engine, DISTROS[DEFAULT_DISTRO].template,
+                                 shared_network=shared_network)
+                created = True
+                disks.adopt_disks(staging, self._instance_dir(self.lima.get(name)))
+                shutil.rmtree(staging, ignore_errors=True)
+                try:
+                    self.lima.start(name, wait="8m")
+                except LimaError as e:
+                    raise ServiceError("The disk booted but never finished setting up, so Homestack removed it. "
+                                       "Most likely it has no cloud-init (VirtualBox, VMware and Hyper-V disks "
+                                       "usually don't). Use a cloud image instead. Details: " + str(e)[-200:]) from e
+                osr = self.lima.os_release(name)
+                ids = [osr.get("ID", "")] + osr.get("ID_LIKE", "").split()
+                alias = {"rhel": "almalinux", "centos": "centos", "opensuse-leap": "opensuse",
+                         "suse": "opensuse", "archlinux": "arch"}
+                distro = next((alias.get(i, i) for i in ids if alias.get(i, i) in DISTROS), "other")
+                self.lima.bootstrap(name, shared_network=shared_network)
+                self.store.set_vm_meta(name, distro=distro, imported=time.time(), importing=False,
+                                       last_active=time.time(), image=osr.get("PRETTY_NAME", "")[:80])
+                return {"vm": name, "distro": distro}
             except Exception as e:
                 if created:
                     try:

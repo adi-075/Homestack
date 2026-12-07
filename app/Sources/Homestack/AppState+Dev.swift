@@ -101,6 +101,38 @@ extension AppState {
         }
     }
 
+    /// Make a server VM from a standard disk image: a cloud image (.qcow2/.img/.raw) or a disk from
+    /// VirtualBox, VMware or Hyper-V (.vdi/.vmdk/.vhdx/.vhd/.ova). The host Mac checks and converts it.
+    func importImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = ["qcow2", "img", "raw", "vmdk", "vdi", "vhdx", "vhd", "ova"]
+            .compactMap { UTType(filenameExtension: $0) }
+        panel.allowsMultipleSelection = false
+        panel.message = "Pick a disk image. ARM64 cloud images work best (Ubuntu, Debian and Fedora publish them)."
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        let stem = file.deletingPathExtension().lastPathComponent.lowercased()
+            .replacingOccurrences(of: "[^a-z0-9-]+", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let suggestion = String(stem.prefix(24)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        guard let name = askName(title: "Import \(file.lastPathComponent)",
+                                 message: "Name for the new server VM. Homestack checks the disk, converts it, and adds "
+                                     + "your login. It needs to be an ARM64 image with cloud-init (cloud images are).",
+                                 suggestion: VMName.isValid(suggestion) ? suggestion : "imported") else { return }
+        let cpus = min(2, limits?.maxCpus ?? 2)
+        let mem = min(2.0, limits?.maxMemoryGib ?? 2.0)
+        Task {
+            guard let client else { return }
+            busy = "Uploading \(file.lastPathComponent)…"
+            defer { busy = nil }
+            do {
+                let job = try await client.importImage(file: file, name: name, cpus: cpus, memoryGib: mem, diskGib: 20)
+                pending[name] = job
+                startPolling()
+            } catch { lastError = error.localizedDescription }
+        }
+    }
+
     // MARK: ports
 
     func loadPorts(_ vm: String) async -> [PortInfo] {

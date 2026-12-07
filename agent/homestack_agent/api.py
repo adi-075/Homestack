@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import __version__
+from . import __version__, disks
 from .service import Service, ServiceError
 from .validation import valid_name
 
@@ -354,6 +354,40 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
             path.unlink(missing_ok=True)
             raise HTTPException(400, "The upload was empty.")
         return service.import_vm(path, name).to_dict()
+
+    @app.post("/v1/images", status_code=202, dependencies=A)
+    async def import_image(request: Request, name: str, filename: str, cpus: int = 2, memory_gib: float = 2.0,
+                           disk_gib: int = 20, engine: Literal["vz", "qemu"] | None = None,
+                           shared_network: bool = False):
+        """Upload a standard disk image (.qcow2 .img .raw .vmdk .vdi .vhdx .vhd .ova) as the raw body."""
+        if not valid_name(name):
+            raise HTTPException(400, "Invalid VM name.")
+        try:
+            ext = disks.image_ext(filename)
+        except disks.DiskError as e:
+            raise HTTPException(400, str(e)) from e
+        cap = service.cfg.limits.max_import_gib * 1024**3
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > cap:
+            raise HTTPException(413, f"The file is over the {service.cfg.limits.max_import_gib} GiB import limit.")
+        service._need_free_space("import a disk image")
+        path = service.new_image_upload_path(ext)
+        size = 0
+        try:
+            with open(path, "wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > cap:
+                        raise HTTPException(413, "The file is over the import limit.")
+                    f.write(chunk)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        if size == 0:
+            path.unlink(missing_ok=True)
+            raise HTTPException(400, "The upload was empty.")
+        return service.import_image(path, name, cpus, memory_gib, disk_gib, engine=engine,
+                                    shared_network=shared_network).to_dict()
 
     @app.get("/v1/schedules", dependencies=A)
     def schedules():

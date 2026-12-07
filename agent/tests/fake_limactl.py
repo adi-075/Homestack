@@ -58,15 +58,23 @@ def main():
         }
         os.makedirs(vms[name]["dir"], exist_ok=True)
         open(os.path.join(vms[name]["dir"], "lima.yaml"), "w").write("fake\n")
+        open(os.path.join(vms[name]["dir"], "lima-version"), "w").write(os.environ.get("FAKE_LIMA_VERSION", "2.0.3"))
         save(vms)
     elif cmd == "start":
         v = vms[rest[-1]]
         v["status"] = "Running"
-        # First start: Lima downloads the image (basedisk) and makes the VM disk (diffdisk).
-        for f, content in (("basedisk", b"BASE-" + rest[-1].encode()), ("diffdisk", b"DISK-" + rest[-1].encode())):
-            path = os.path.join(v["dir"], f)
+        ver = open(os.path.join(v["dir"], "lima-version")).read().strip()
+        if tuple(int(x) for x in ver.split(".")[:2]) >= (2, 1):
+            # Lima 2.1+: one standalone disk, made on first start.
+            path = os.path.join(v["dir"], "disk")
             if not os.path.exists(path):
-                open(path, "wb").write(content)
+                open(path, "wb").write(b"DISK-" + rest[-1].encode())
+        else:
+            # First start: Lima downloads the image (basedisk) and makes the VM disk (diffdisk).
+            for f, content in (("basedisk", b"BASE-" + rest[-1].encode()), ("diffdisk", b"DISK-" + rest[-1].encode())):
+                path = os.path.join(v["dir"], f)
+                if not os.path.exists(path):
+                    open(path, "wb").write(content)
         save(vms)
     elif cmd == "stop":
         vms[rest[-1]]["status"] = "Stopped"

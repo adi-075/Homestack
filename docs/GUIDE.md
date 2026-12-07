@@ -45,6 +45,24 @@ Snapshots take almost no space until the VM changes.
 - **Share with someone:** VM **⋯** → **Export as .hsvm file…**. You get one file. They use menu **⋯** → **Import a VM (.hsvm)…** in
   their own Homestack. [More on sharing](SHARING.md).
 
+## Import a disk image
+
+Menu **⋯** → **Import a disk image (.qcow2, .vmdk, .ova…)…** makes a server VM from a standard disk file.
+
+| File | Works? |
+|---|---|
+| **Cloud images** (`.qcow2`, `.img`, `.raw`), ARM64 | ✅ Best choice. Ubuntu, Debian and Fedora publish them |
+| VirtualBox, VMware, Hyper-V (`.vdi`, `.vmdk`, `.vhdx`, `.vhd`, `.ova`) | ⚠️ Converted automatically, but most won't finish setup (no cloud-init) |
+| Anything for Intel/AMD PCs (x86_64) | ❌ Can't run on Apple silicon. Homestack tells you before trying |
+
+Homestack checks the file first (it must be a single, self-contained disk), converts it, and adds your login.
+If a disk can't work, you get a clear reason instead of a VM that never starts. Needs QEMU's tools on the Mac
+that runs your VMs: `brew install qemu`.
+
+**Try it:** download Ubuntu's ARM64 cloud image from
+[cloud-images.ubuntu.com](https://cloud-images.ubuntu.com/releases/) (the file ending in `-server-cloudimg-arm64.img`)
+and import it.
+
 ## Reach a web app inside a VM
 
 VM **⋯** → **Open ports…** → pick the port (for example `3000`) → **Forward**. Now open `http://localhost:3000` on your Mac.

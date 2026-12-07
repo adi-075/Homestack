@@ -11,6 +11,7 @@
 | Everything is slow | The Mac is low on memory. Stop VMs and apps you aren't using |
 | Keychain asks for your password | Click **Always Allow**. It stops asking after the first update with stable signing |
 | No Homestack icon in the menu bar | Run `./host/install.sh --repair`. A crowded menu bar can also hide it |
+| Importing a disk image failed | The red message says why. Most often: it's for Intel PCs, or it has no cloud-init. Use an ARM64 cloud image |
 | Arch Linux isn't in the list | It doesn't boot on Apple silicon yet, so it's hidden there |
 
 ## Still stuck?

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from importlib import resources
@@ -151,10 +152,26 @@ class Lima:
             ]
         )
 
-    def start(self, name: str) -> None:
+    def start(self, name: str, wait: str | None = None) -> None:
+        """wait: how long Lima waits for the VM to finish booting (e.g. "8m"), else Lima's default."""
         self._check_name(name)
         # The first start of a distro downloads its image (0.5-1 GB): allow time for slow Wi-Fi.
-        self._run(["start", "--tty=false", name], timeout=2400)
+        extra = [f"--timeout={wait}"] if wait and re.fullmatch(r"\d{1,3}m", wait) else []
+        self._run(["start", "--tty=false", *extra, name], timeout=2400)
+
+    def os_release(self, name: str) -> dict:
+        """The VM's /etc/os-release as a dict ({} if it can't be read)."""
+        self._check_name(name)
+        try:
+            out = self._run(["shell", "--workdir=/", name, "cat", "/etc/os-release"], timeout=60)
+        except LimaError:
+            return {}
+        info = {}
+        for line in out.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                info[k.strip()] = v.strip().strip('"')
+        return info
 
     def stop(self, name: str) -> None:
         self._check_name(name)
