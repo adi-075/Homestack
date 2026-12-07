@@ -330,7 +330,17 @@ final class AppState: ObservableObject {
 
     func updatePending(_ client: APIClient) async {
         for (name, job) in pending {
-            guard let j = try? await client.job(job.id) else { continue }
+            let j: Job
+            do {
+                j = try await client.job(job.id)
+            } catch let e as APIError where e.status == 404 {
+                // The agent restarted (an update, or the Mac woke up) and forgot this job.
+                // Stop showing "Starting…"; the VM list already shows its real state.
+                pending[name] = nil
+                continue
+            } catch {
+                continue  // offline or busy: try again next tick
+            }
             if j.isFinished {
                 pending[name] = nil
                 if j.state == "failed" {
