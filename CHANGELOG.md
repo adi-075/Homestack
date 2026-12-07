@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- Automatic update checks: Homestack asks GitHub every few hours and, when `main` has new
+  changes, asks before updating. **Update Now** runs `./update.sh` in Terminal, so you see it
+  and type your password yourself on the Mac that runs your VMs. Also **Check for updates…**
+  in the menu, and a switch in Settings.
 - **Use a host Mac's VMs from anywhere with Tailscale**, including desktop screens in Screen Sharing. No router
   changes. At home, Homestack still connects directly. Switch in the tour or Settings → Connect.
 - **Find** button that looks up the host Mac's Tailscale name (read-only; never changes Tailscale settings).

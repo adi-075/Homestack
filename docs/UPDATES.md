@@ -1,37 +1,39 @@
 # Updates
 
-## Today
+## How updates work
+
+Homestack checks GitHub for you. You don't need to run `./update.sh` by hand anymore.
+
+1. **Check:** on launch, every 6 hours, and when you open the menu (at most once an hour), the
+   app asks GitHub how many commits `main` has that this build doesn't. It's one anonymous,
+   read-only request. Nothing about you or your VMs is sent.
+2. **Ask:** when there's something new, Homestack asks once: **Update Now** or **Later**. The
+   menu keeps an "Update available" row until you update.
+3. **Update:** Homestack opens Terminal and runs `./update.sh` in the folder the app was built
+   from. You see every step. On the Mac that runs your VMs, it asks for your password there,
+   because updating the agent needs admin rights. The app itself never gets them.
+4. **Your VMs keep running.** The agent restarts in about a second.
+
+With two Macs, each Mac asks for itself. Update both so their versions match (the menu tells
+you if they don't).
+
+Turn checks off in **Settings → Check for updates automatically**. **Check for updates…** in
+the ⋯ menu checks right away.
+
+### Notes
+
+- Checks need a build made by `./update.sh` or `app/scripts/bundle.sh` from a clean git clone.
+  It records which commit and folder it came from.
+- `update.sh` switches your clone to `main` if you're on another branch with no unsaved
+  changes. With unsaved changes it stops and tells you.
 
 | What | How |
 |---|---|
-| Homestack | `./update.sh` rebuilds the app and, on the Mac that runs your VMs, also runs `host/install.sh --update`. With two Macs, run it on both. |
-| Lima and QEMU | `./host/install.sh --update` upgrades them with Homebrew |
+| Lima and QEMU | `./host/install.sh --update` upgrades them with Homebrew (update.sh runs it on the Mac with your VMs) |
 | Inside VMs | Most distros install security updates on their own. **Install updates** (per VM or all) and **Update** schedules cover the rest, restarting only if needed |
-| Version check | With two Macs, the menu shows a note when they're on different versions |
 
-## Planned: automatic updates from GitHub (placeholder)
+## Later: signed release downloads
 
-The hooks are in place but switched off:
-
-- `app/Sources/Homestack/UpdateChecker.swift`: `repo` (set to `adi-075/Homestack`) and `isEnabled` (off)
-- Settings → "Check for updates automatically" (shown as coming soon)
-- `update.sh`: `REPO=adi-075/Homestack` (downloads the latest code when the folder isn't a git clone)
-
-How it will work:
-
-1. **Publish** signed releases on GitHub: `Homestack.app.zip` (Developer ID signed and
-   notarized), `homestack-agent.tar.gz`, and a `SHA256SUMS` file signed with a minisign key
-   whose public half is built into the app.
-2. **Check:** once a day, only while the menu is open, the app asks GitHub for the latest
-   release. No background polling and no tracking.
-3. **Verify:** before installing anything, check the SHA-256 and the signature. If either
-   fails, nothing is installed.
-4. **Install:**
-   - Client Mac: replace the app, relaunch.
-   - Host Mac: the app asks you to confirm, then runs `install.sh --update` (it needs an admin
-     password). VMs keep running, and the agent restarts in about a second.
-5. **Roll back:** keep the previous agent's venv as `venv.previous`. If the new agent fails its
-   health check, switch back automatically.
-6. **Channels:** `stable` by default; an optional `beta` for testers.
-
-Until then, `./update.sh` does the same steps by hand.
+For people who don't build from source, the plan is to publish signed, notarized releases
+(`Homestack.app.zip` and a signed `SHA256SUMS`) and let the app download, verify and install
+them. Until then, updates build from the git clone as above.
