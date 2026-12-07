@@ -39,6 +39,26 @@ DISTROS: dict[str, Distro] = {
 DEFAULT_DISTRO = "ubuntu"
 
 
+@dataclass(frozen=True)
+class DesktopStyle:
+    id: str
+    name: str
+    min_memory_gib: float
+
+
+# All work over VNC (X11). GNOME is left out: it wants a GPU and Wayland and is unreliable here.
+DESKTOP_STYLES: dict[str, DesktopStyle] = {
+    s.id: s
+    for s in [
+        DesktopStyle("xfce", "XFCE", 2.0),
+        DesktopStyle("mate", "MATE", 2.0),
+        DesktopStyle("lxqt", "LXQt", 2.0),
+        DesktopStyle("kde", "KDE Plasma", 4.0),
+    ]
+}
+DEFAULT_DESKTOP = "xfce"
+
+
 def on_apple_silicon() -> bool:
     return platform.system() == "Darwin" and platform.machine() == "arm64"
 

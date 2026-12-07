@@ -9,6 +9,7 @@ AUTHORIZED_KEY="@@AUTHORIZED_KEY@@"
 BLOCK_LAN="@@BLOCK_LAN@@"
 SHARED_NET="@@SHARED_NET@@"   # on the private network shared by Homestack VMs
 DESKTOP="@@DESKTOP@@"
+DESKTOP_STYLE="@@DESKTOP_STYLE@@"   # xfce | mate | lxqt | kde
 VNC_PASSWORD="@@VNC_PASSWORD@@"
 
 export DEBIAN_FRONTEND=noninteractive
@@ -132,19 +133,43 @@ case "$FAMILY" in
     ;;
 esac
 
-# ---- 5. desktop (XFCE, VNC only on 127.0.0.1 inside the VM) -------------------------------
+# ---- 5. desktop (VNC only on 127.0.0.1 inside the VM) ------------------------------------------
 if [ "$DESKTOP" = "true" ]; then
+  case "$FAMILY:$DESKTOP_STYLE" in
+    debian:xfce) pkg_install xfce4 xfce4-terminal ;;
+    debian:mate) pkg_install mate-desktop-environment-core mate-terminal ;;
+    debian:lxqt) pkg_install lxqt-core qterminal ;;
+    debian:kde)  pkg_install kde-plasma-desktop konsole ;;
+    fedora:xfce) dnf install -y -q @xfce-desktop-environment ;;
+    fedora:mate) dnf install -y -q @mate-desktop-environment ;;
+    fedora:lxqt) dnf install -y -q @lxqt-desktop-environment ;;
+    fedora:kde)  dnf install -y -q @kde-desktop-environment ;;
+    arch:xfce) pkg_install xfce4 ;;
+    arch:mate) pkg_install mate mate-terminal ;;
+    arch:lxqt) pkg_install lxqt qterminal ;;
+    arch:kde)  pkg_install plasma-desktop konsole ;;
+    *) echo "homestack: no $DESKTOP_STYLE desktop on $FAMILY" >&2; exit 1 ;;
+  esac
   case "$FAMILY" in
     debian)
-      pkg_install xfce4 xfce4-terminal dbus-x11 x11-xserver-utils tigervnc-standalone-server tigervnc-common fonts-dejavu
+      pkg_install dbus-x11 x11-xserver-utils tigervnc-standalone-server tigervnc-common fonts-dejavu
       # Newer Debian/Ubuntu moved vncpasswd into tigervnc-tools; older ones don't have that package.
       command -v vncpasswd >/dev/null 2>&1 || command -v tigervncpasswd >/dev/null 2>&1 \
         || pkg_install tigervnc-tools || true
       ;;
-    fedora) dnf install -y -q @xfce-desktop-environment tigervnc-server dbus-x11 ;;
-    arch) pkg_install xfce4 tigervnc ;;
-    *) echo "homestack: no desktop support on $FAMILY"; exit 1 ;;
+    fedora) dnf install -y -q tigervnc-server dbus-x11 ;;
+    arch) pkg_install tigervnc ;;
   esac
+  case "$DESKTOP_STYLE" in
+    xfce) SESSION="$(command -v startxfce4 || true)" ;;
+    mate) SESSION="$(command -v mate-session || true)" ;;
+    lxqt) SESSION="$(command -v startlxqt || true)" ;;
+    kde)  SESSION="$(command -v startplasma-x11 || command -v startkde || true)" ;;
+  esac
+  if [ -z "${SESSION:-}" ]; then
+    echo "homestack: the $DESKTOP_STYLE desktop installed, but its start command is missing" >&2
+    exit 1
+  fi
   XVNC="$(command -v Xvnc || command -v Xtigervnc || echo /usr/bin/Xvnc)"
   VNCPASSWD="$(command -v vncpasswd || command -v tigervncpasswd || true)"
   if [ -z "$VNCPASSWD" ]; then
@@ -170,7 +195,7 @@ WantedBy=multi-user.target
 EOF2
   cat > /etc/systemd/system/homestack-desktop.service <<EOF2
 [Unit]
-Description=Homestack XFCE desktop
+Description=Homestack desktop ($DESKTOP_STYLE)
 After=homestack-vnc.service
 Requires=homestack-vnc.service
 
@@ -179,7 +204,7 @@ User=$VM_USER
 Environment=DISPLAY=:1
 Environment=HOME=/home/$VM_USER
 ExecStartPre=/bin/sleep 2
-ExecStart=/usr/bin/dbus-launch --exit-with-session /usr/bin/startxfce4
+ExecStart=/usr/bin/dbus-launch --exit-with-session $SESSION
 Restart=on-failure
 RestartSec=3
 

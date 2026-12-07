@@ -1,13 +1,28 @@
 # Troubleshooting
 
-Start with the health check on the Mac that runs your VMs (usually the Mac you're using). It finds and explains most problems:
+## Quick fixes
+
+| Problem | Fix |
+|---|---|
+| A VM stopped by itself | Idle auto-stop or low memory. VM **⋯** → **Keep awake (no auto-stop)**, then ▶ |
+| "Couldn't reach the screen" | The desktop is still installing (10–20 min the first time) or booting (about 1 min). Wait, then try again |
+| Can't pick **Desktop** in New VM | Desktops need 16 GB+ memory and 8+ cores. Use a server VM on smaller Macs |
+| Creating a VM failed | The menu shows the reason in red. Read it, close it with ✕, and try again |
+| Everything is slow | The Mac is low on memory. Stop VMs and apps you aren't using |
+| Keychain asks for your password | Click **Always Allow**. It stops asking after the first update with stable signing |
+| No Homestack icon in the menu bar | Run `./host/install.sh --repair`. A crowded menu bar can also hide it |
+| Arch Linux isn't in the list | It doesn't boot on Apple silicon yet, so it's hidden there |
+
+## Still stuck?
+
+Run the health check on the Mac that runs your VMs. It finds and explains most problems:
 
 ```bash
 cd ~/Developer/Homestack && ./host/install.sh --check
 ```
 
-`--repair` fixes what it safely can. Still stuck? [Open an issue](https://github.com/adi-075/Homestack/issues/new/choose)
-and paste the `--check` output (it contains no secrets).
+`--repair` fixes what it safely can. Then [open an issue](https://github.com/adi-075/Homestack/issues/new/choose)
+and paste the `--check` output (it has no secrets).
 
 ## Two-Mac setups: connecting
 
@@ -32,7 +47,7 @@ then run `pkill -f 127.0.0.1:17878` and reopen.
 
 **It worked at home but not at a café**
 Away from home you need Tailscale: install it on both Macs, sign in to the same account, and set
-Settings → Connect → **Anywhere, with Tailscale**. See [INSTALL.md](INSTALL.md#use-your-vms-from-anywhere-tailscale).
+Settings → Connect → **Anywhere, with Tailscale**. See [INSTALL.md](INSTALL.md#reach-your-vms-from-anywhere-optional).
 
 **Tailscale: "Couldn't find it"**
 Open Tailscale on both Macs and check they're signed in to the same account and show as connected. The host Mac
@@ -53,8 +68,8 @@ login. It needs the Command Line Tools (`xcode-select --install`). If the menu b
 the icon can hide behind other icons. Quit a few menu bar apps to check.
 
 **"Homestack wants to use your Keychain"**
-Click **Always Allow**. Each local build gets a new signature, so macOS may ask once after an update.
-`--repair` and `--update` re-grant access for you.
+Click **Always Allow**. Builds are signed with a local key that stays the same, so macOS asks once and then
+remembers. (Older builds changed signature every update, which is why it used to ask each time.)
 
 **A separate host Mac with no screen, no menu wanted**
 Run the installer with `HOMESTACK_NO_MENU=1`.
@@ -62,7 +77,8 @@ Run the installer with `HOMESTACK_NO_MENU=1`.
 ## VMs
 
 **Creating a VM takes a long time**
-The first VM of each distro downloads its image. Later ones reuse it. Desktop VMs also install XFCE (5-10 minutes).
+The first VM of each distro downloads its image. Later ones reuse it. Desktop VMs also install the desktop
+(10–20 minutes, longer for KDE Plasma).
 
 **"Not enough disk" / "over budget"**
 Homestack keeps free space for macOS and counts each VM's maximum disk size. Delete unused VMs, or lower

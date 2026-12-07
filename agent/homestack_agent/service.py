@@ -20,7 +20,7 @@ from pathlib import Path
 from . import __version__, disks
 
 from .config import Config
-from .distros import DEFAULT_DISTRO, DISTROS, catalog, works_here
+from .distros import DEFAULT_DESKTOP, DEFAULT_DISTRO, DESKTOP_STYLES, DISTROS, catalog, works_here
 from .lima import Lima, LimaError, VMInfo, engine_available
 from .store import Store
 from .usage import UsageTracker, host_memory_pressure, parse_sample
@@ -129,6 +129,8 @@ class Service:
             d["last_active"] = meta.get("last_active")
             d["keep_awake"] = bool(meta.get("keep_awake", False))
             d["kind"] = meta.get("kind", "server")
+            if meta.get("desktop_style"):
+                d["desktop_style"] = meta["desktop_style"]
             d["distro"] = meta.get("distro", DEFAULT_DISTRO if meta else "")
             d["needs_reboot"] = bool(meta.get("needs_reboot", False))
             d["last_update"] = meta.get("last_update")
@@ -146,8 +148,14 @@ class Service:
         return [e for e in self.cfg.engines if engine_available(e)]
 
     def check_create(self, name: str, cpus: int, memory_gib: float, disk_gib: int,
-                     kind: str = "server", engine: str | None = None, distro: str = DEFAULT_DISTRO) -> None:
+                     kind: str = "server", engine: str | None = None, distro: str = DEFAULT_DISTRO,
+                     desktop: str = DEFAULT_DESKTOP) -> None:
         lim = self.cfg.limits
+        if kind == "desktop" and not self.cfg.desktops_ok:
+            raise ServiceError("Desktop VMs need a stronger Mac (16 GB+ memory, 8+ cores, newer than a "
+                               "plain M1). Server VMs work fine here.")
+        if kind == "desktop" and desktop not in DESKTOP_STYLES:
+            raise ServiceError(f"Desktop must be one of: {', '.join(DESKTOP_STYLES)}.")
         if distro not in DISTROS or distro not in self.cfg.distros:
             raise ServiceError(f"Distro '{distro}' isn't available. Choose from: {', '.join(self.cfg.distros)}.")
         if not works_here(DISTROS[distro]):
@@ -177,6 +185,9 @@ class Service:
         if kind == "desktop":
             if memory_gib < lim.desktop_min_memory_gib:
                 raise ServiceError(f"Desktop VMs need at least {lim.desktop_min_memory_gib} GiB of memory.")
+            style = DESKTOP_STYLES[desktop]
+            if memory_gib < style.min_memory_gib:
+                raise ServiceError(f"{style.name} needs at least {style.min_memory_gib:g} GiB of memory.")
             if disk_gib < lim.desktop_min_disk_gib:
                 raise ServiceError(f"Desktop VMs need at least {lim.desktop_min_disk_gib} GiB of disk.")
 
@@ -198,9 +209,9 @@ class Service:
 
     def create_vm(self, name: str, cpus: int, memory_gib: float, disk_gib: int, source: str = "api",
                   kind: str = "server", engine: str | None = None, distro: str = DEFAULT_DISTRO,
-                  shared_network: bool = False) -> Job:
+                  shared_network: bool = False, desktop: str = DEFAULT_DESKTOP) -> Job:
         engine = engine or self.cfg.vm_type
-        self.check_create(name, cpus, memory_gib, disk_gib, kind, engine, distro)
+        self.check_create(name, cpus, memory_gib, disk_gib, kind, engine, distro, desktop=desktop)
         self._check_pressure()
         with self._create_lock:
             existing = self.lima.list()
@@ -226,6 +237,7 @@ class Service:
             # Reserve the port before the slow work starts.
             self.store.set_vm_meta(name, ssh_port=port, created=time.time(), last_active=time.time(),
                                    kind=kind, engine=engine, vnc_password=vnc_password, distro=distro,
+                                   desktop_style=desktop if kind == "desktop" else None,
                                    network="shared" if shared_network else "isolated")
 
         def work():
@@ -234,6 +246,7 @@ class Service:
                                  shared_network=shared_network)
                 self.lima.start(name)
                 self.lima.bootstrap(name, desktop=(kind == "desktop"), vnc_password=vnc_password,
+                                    desktop_style=desktop,
                                     shared_network=shared_network)
             except LimaError:
                 # Clean up half-made VMs so the name and port are free again.
@@ -322,6 +335,9 @@ class Service:
             "distros": [d for d in catalog() if d["id"] in self.cfg.distros],
             "host_memory_gib": self.cfg.host_memory_gib,
             "host_cpus": self.cfg.host_cpus,
+            "desktops": self.cfg.desktops_ok,
+            "desktop_styles": ([{"id": d.id, "name": d.name, "min_memory_gib": d.min_memory_gib}
+                                for d in DESKTOP_STYLES.values()] if self.cfg.desktops_ok else []),
         }
 
     def desktop_info(self, name: str) -> dict:

@@ -18,6 +18,7 @@ struct CreateVMView: View {
 
     @LocalState private var name = ""
     @LocalState private var kind = "server"
+    @LocalState private var desktopStyle = "xfce"
     @LocalState private var distroID = "ubuntu"
     @LocalState private var engine = ""
     @LocalState private var sharedNetwork = false
@@ -74,15 +75,25 @@ struct CreateVMView: View {
                     Label("Desktop", systemImage: "display").tag("desktop")
                 }
                 .pickerStyle(.segmented)
-                .disabled(currentDistro?.desktop == false)
+                .disabled(currentDistro?.desktop == false || !desktopsAllowed)
                 .onChange(of: kind) { k in
                     if k == "desktop" {
                         memory = max(memory, lim?.desktopMinMemoryGib ?? 2)
                         disk = max(disk, Double(lim?.desktopMinDiskGib ?? 15))
                     }
                 }
+                if kind == "desktop" && styles.count > 1 {
+                    Picker("Desktop", selection: $desktopStyle) {
+                        ForEach(styles) { st in Text(st.name).tag(st.id) }
+                    }
+                    .onChange(of: desktopStyle) { _ in memory = max(memory, minMemory) }
+                }
+                if !desktopsAllowed {
+                    Text("Desktop VMs need a Mac with 16 GB+ memory and 8+ cores (newer than a plain M1).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Text(kind == "desktop"
-                     ? "\(currentDistro?.name ?? "Linux") with a light XFCE desktop. Opens in Screen Sharing. First boot takes a few extra minutes."
+                     ? "\(currentDistro?.name ?? "Linux") with the \(styleName) desktop. Opens in Screen Sharing. First boot takes a few extra minutes."
                      : (currentDistro?.desktop == false
                         ? "\(currentDistro?.name ?? "This distro") is server-only in Homestack. Connect with Terminal or VS Code."
                         : "\(currentDistro?.name ?? "Linux") server. Connect with Terminal or VS Code."))
@@ -176,10 +187,17 @@ struct CreateVMView: View {
         .onAppear {
             if engine.isEmpty { engine = lim?.defaultEngine ?? "vz" }
             if state.limits == nil { Task { await state.refresh() } }
+            if !desktopsAllowed { kind = "server" }
         }
+        .onChange(of: state.limits) { _ in if !desktopsAllowed { kind = "server" } }
     }
 
     private var currentDistro: DistroInfo? { state.distros.first { $0.id == distroID } }
+
+    /// Older agents don't say; assume yes so nothing disappears for them.
+    private var desktopsAllowed: Bool { lim?.desktops ?? true }
+    private var styles: [DesktopStyleInfo] { lim?.desktopStyles ?? [] }
+    private var styleName: String { styles.first { $0.id == desktopStyle }?.name ?? "XFCE" }
 
     private func selectDistro(_ d: DistroInfo) {
         distroID = d.id
@@ -192,7 +210,9 @@ struct CreateVMView: View {
     }
 
     private var minMemory: Double {
-        kind == "desktop" ? (lim?.desktopMinMemoryGib ?? 2) : (lim?.minMemoryGib ?? 0.5)
+        guard kind == "desktop" else { return lim?.minMemoryGib ?? 0.5 }
+        let styleMin = styles.first { $0.id == desktopStyle }?.minMemoryGib ?? 0
+        return max(lim?.desktopMinMemoryGib ?? 2, styleMin)
     }
 
     private var minDisk: Double {
@@ -223,8 +243,9 @@ struct CreateVMView: View {
         busy = true
         error = nil
         let chosenEngine: String? = engine.isEmpty ? nil : engine
+        let style: String? = kind == "desktop" ? desktopStyle : nil
         let spec = VMSpec(cpus: cpus, memoryGib: memory, diskGib: Int(disk), kind: kind, engine: chosenEngine,
-                          distro: distroID)
+                          distro: distroID, desktop: style)
         Task {
             defer { busy = false }
             do {
@@ -232,7 +253,7 @@ struct CreateVMView: View {
                 case .now:
                     try await state.create(CreateVMRequest(name: name, cpus: cpus, memoryGib: memory, diskGib: Int(disk),
                                                            kind: kind, engine: chosenEngine, distro: distroID,
-                                                           sharedNetwork: sharedNetwork))
+                                                           sharedNetwork: sharedNetwork, desktop: style))
                 case .once:
                     let w = When(type: "once", at: ISO8601DateFormatter.plain.string(from: date))
                     try await state.addSchedule(ScheduleRequest(action: "create", vm: name, when: w, spec: spec))

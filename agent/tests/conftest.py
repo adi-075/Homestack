@@ -31,6 +31,7 @@ def env(tmp_path, monkeypatch, capsys):
     text = cfg_path.read_text()
     text = text.replace('limactl = "', f'limactl = "{fake}" #', 1)
     text = text.replace("listen_port = 7878", f'listen_port = 7878\nstate_dir = "{tmp_path / "state"}"')
+    text = text.replace('desktops = "auto"', 'desktops = "on"', 1)  # tests run on any machine
     cfg_path.write_text(text)
     os.chmod(cfg_path, 0o600)
     return {"cfg": load_config(cfg_path), "token": token, "tmp": tmp_path, "cfg_path": cfg_path}
