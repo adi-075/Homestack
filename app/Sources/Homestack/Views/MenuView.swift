@@ -16,6 +16,7 @@ struct MenuView: View {
                     Text(busy).font(.caption).foregroundStyle(.secondary)
                 }
             }
+            UpdateBanner()
             if let note = state.versionMismatch {
                 Label(note, systemImage: "arrow.down.circle")
                     .font(.caption)
@@ -129,6 +130,7 @@ struct MenuView: View {
                     Button("Host tools…") { open("host") }
                 }
                 Button("Settings…") { open("settings") }
+                Button("Check for updates…") { Task { await state.checkForUpdates(manual: true) } }
                 Button("Guided tour…") { open("tour") }
                 if !state.isHost {
                     Divider()

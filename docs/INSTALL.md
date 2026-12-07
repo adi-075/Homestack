@@ -84,7 +84,8 @@ Done. Click **New VM** to create your first one. The first VM of each distro dow
 
 ## Updating
 
-Run this in your Homestack folder (with two Macs, on both):
+Homestack checks for updates by itself and asks before installing them
+([how it works](UPDATES.md)). To update by hand, run this in your Homestack folder (with two Macs, on both):
 
 ```bash
 cd ~/Developer/Homestack && ./update.sh

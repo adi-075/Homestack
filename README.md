@@ -175,9 +175,14 @@ $ homestack --help       # everything else
 
 ## Updating
 
+Homestack checks GitHub every few hours and asks before updating. **Update Now** runs `./update.sh`
+in Terminal for you. Your VMs, snapshots and settings are kept. To update by hand:
+
 ```bash
-cd ~/Developer/Homestack && ./update.sh   # keeps your VMs, snapshots and settings (with two Macs, run it on both)
+cd ~/Developer/Homestack && ./update.sh
 ```
+
+More in [docs/UPDATES.md](docs/UPDATES.md).
 
 Something off? `./host/install.sh --repair` checks everything and fixes what it safely can.
 

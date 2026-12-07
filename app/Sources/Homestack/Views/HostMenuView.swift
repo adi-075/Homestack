@@ -21,6 +21,7 @@ struct HostMenuView: View {
                     Text("./host/install.sh --repair").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 }
             }
+            UpdateBanner()
             if let err = state.lastError {
                 Label(err, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
@@ -113,6 +114,7 @@ struct HostMenuView: View {
                     .disabled(!state.isOnline)
                 Divider()
                 Button("Restart agent…") { state.restartAgent() }
+                Button("Check for updates…") { Task { await state.checkForUpdates(manual: true) } }
             } label: { Label("Manage", systemImage: "slider.horizontal.3") }
                 .menuStyle(.borderlessButton)
                 .fixedSize()

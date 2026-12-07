@@ -87,10 +87,13 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Toggle("Check for updates automatically", isOn: .constant(UpdateChecker.isEnabled))
-                    .disabled(!UpdateChecker.isEnabled)
-                Text(UpdateChecker.isEnabled ? "Checks GitHub once a day while the menu is open."
-                     : "Coming soon. For now, run ./update.sh on each Mac.")
+                Toggle("Check for updates automatically", isOn: Binding(
+                    get: { state.autoCheckUpdates },
+                    set: { state.autoCheckUpdates = $0; state.startUpdateChecks() }))
+                    .disabled(!UpdateChecker.isAvailable)
+                Text(UpdateChecker.isAvailable
+                     ? "Asks GitHub every few hours. When there's something new, Homestack asks before updating."
+                     : "Run ./update.sh once to turn this on.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Open Homestack at login", isOn: Binding(
                     get: { state.launchAtLogin }, set: { state.launchAtLogin = $0 }))

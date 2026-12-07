@@ -28,6 +28,10 @@ final class AppState: ObservableObject {
     @Published var pending: [String: Job] = [:]  // vm name -> running job
     @Published var lastError: String?
     @Published var agentVersion: String?
+    @Published var update: UpdateChecker.Status?  // set when GitHub has changes this build doesn't
+    @AppStorage("autoCheckUpdates") var autoCheckUpdates: Bool = true
+    var updateLoop: Task<Void, Never>?
+    var lastUpdateCheck: Date?
     @Published var route: String = ""            // human text: "home network" / "WireGuard" ...
     @Published var hasToken: Bool = Keychain.readToken() != nil
 
@@ -128,6 +132,7 @@ final class AppState: ObservableObject {
         }
         term.resume()
         termSource = term
+        startUpdateChecks()
     }
 
     // MARK: menu lifecycle (work only while you're looking)
@@ -137,6 +142,9 @@ final class AppState: ObservableObject {
         menuVisible = true
         idleCloseTask?.cancel()
         if !isHost { ensureConnected() }
+        if autoCheckUpdates, (lastUpdateCheck.map { -$0.timeIntervalSinceNow > 3600 } ?? true) {
+            Task { await checkForUpdates() }
+        }
         startPolling()
     }
 

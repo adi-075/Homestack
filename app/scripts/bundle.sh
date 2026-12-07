@@ -17,6 +17,13 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Homestack"
 cp Support/Info.plist "$APP/Contents/Info.plist"
+# Remember the commit and folder this build came from, so the app can tell when GitHub
+# has newer changes and run this folder's update.sh (see UpdateChecker.swift).
+if COMMIT="$(git rev-parse HEAD 2>/dev/null)" && [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  /usr/libexec/PlistBuddy -c "Add :HomestackCommit string $COMMIT" "$APP/Contents/Info.plist"
+fi
+SRC="$(cd .. && pwd)"
+/usr/libexec/PlistBuddy -c "Add :HomestackSource string \"$SRC\"" "$APP/Contents/Info.plist"
 if [ -f Support/AppIcon.icns ]; then
   cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
   /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist" || true

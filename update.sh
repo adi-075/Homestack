@@ -11,6 +11,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ -d "$HERE/.git" ]; then
   echo "==> Getting the latest version from GitHub"
   git -C "$HERE" fetch --quiet origin main
+  BRANCH="$(git -C "$HERE" branch --show-current)"
+  if [ "$BRANCH" != main ]; then
+    if [ -n "$(git -C "$HERE" status --porcelain --untracked-files=no)" ]; then
+      echo "You're on branch '$BRANCH' with unsaved changes. Commit or stash them, then run this again."
+      exit 1
+    fi
+    echo "==> Switching from branch '$BRANCH' to main"
+    git -C "$HERE" checkout --quiet main 2>/dev/null || git -C "$HERE" checkout --quiet -b main origin/main
+  fi
   if ! git -C "$HERE" merge --ff-only --quiet origin/main 2>/dev/null; then
     echo "Your copy has changes that aren't on GitHub, or GitHub's history was rewritten."
     echo "To match GitHub exactly (this discards local changes):"
