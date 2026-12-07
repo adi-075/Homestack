@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import math
 import re
+import subprocess
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +26,8 @@ DEFAULT_CONFIG_PATH = Path(
 @dataclass(frozen=True)
 class Limits:
     max_vms: int = 4
+    # max_cpus, max_memory_gib and total_memory_gib may be "auto" in the config file:
+    # then they're sized from this Mac when the agent starts (see auto_limits).
     max_cpus: int = 4
     max_memory_gib: float = 4.0
     min_memory_gib: float = 0.5
@@ -65,6 +69,9 @@ class Config:
     block_lan: bool = True
     state_dir: Path = field(default_factory=lambda: Path("~/.local/state/homestack").expanduser())
     limits: Limits = field(default_factory=Limits)
+    # This Mac, measured when the config loads (0 = unknown).
+    host_memory_gib: float = 0.0
+    host_cpus: int = 0
 
     def ssh_ports(self) -> list[int]:
         """Fixed pool of SSH ports. The jump user may only reach these."""
@@ -84,6 +91,36 @@ class ConfigError(Exception):
     pass
 
 
+AUTO_KEYS = ("max_cpus", "max_memory_gib", "total_memory_gib")
+
+
+def host_specs() -> tuple[float, int]:
+    """(memory in GiB, CPU cores) of this Mac. Falls back to portable calls elsewhere."""
+    try:
+        mem = int(subprocess.run(["/usr/sbin/sysctl", "-n", "hw.memsize"], capture_output=True,
+                                 text=True, timeout=5, check=True).stdout) / 1024**3
+        cpus = int(subprocess.run(["/usr/sbin/sysctl", "-n", "hw.ncpu"], capture_output=True,
+                                  text=True, timeout=5, check=True).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        try:
+            mem = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
+        except (OSError, ValueError, AttributeError):
+            mem = 8.0
+        cpus = os.cpu_count() or 2
+    return round(mem, 1), cpus
+
+
+def auto_limits(memory_gib: float, cpus: int) -> dict:
+    """VM limits that fit this Mac, leaving macOS enough room.
+
+    macOS keeps a quarter of memory, and never less than 3 GiB: 8 GB -> 5, 16 GB -> 12,
+    32 GB -> 24. One VM may use the whole VM budget. CPUs: all cores but one.
+    """
+    reserve = max(3.0, memory_gib * 0.25)
+    total = max(1.0, math.floor((memory_gib - reserve) * 2) / 2)  # 0.5 GiB steps
+    return {"max_cpus": max(1, cpus - 1), "max_memory_gib": total, "total_memory_gib": total}
+
+
 def load_config(path: Path | None = None) -> Config:
     path = path or DEFAULT_CONFIG_PATH
     if not path.exists():
@@ -93,7 +130,13 @@ def load_config(path: Path | None = None) -> Config:
         raise ConfigError(f"{path} is readable by other users (mode {oct(mode)}). Run: chmod 600 {path}")
     raw = tomllib.loads(path.read_text())
 
-    limits = Limits(**raw.pop("limits", {}))
+    raw_limits = raw.pop("limits", {})
+    mem, cpus = host_specs()
+    auto = auto_limits(mem, cpus)
+    for k in AUTO_KEYS:
+        if raw_limits.get(k, "auto") == "auto":
+            raw_limits[k] = auto[k]
+    limits = Limits(**raw_limits)
     if "engines" in raw:
         raw["engines"] = tuple(raw["engines"])
     if "distros" in raw:
@@ -101,7 +144,7 @@ def load_config(path: Path | None = None) -> Config:
     raw.pop("template", None)  # pre-0.4 setting, replaced by `distros`
     if "state_dir" in raw:
         raw["state_dir"] = Path(raw["state_dir"]).expanduser()
-    cfg = Config(limits=limits, **raw)
+    cfg = Config(limits=limits, host_memory_gib=mem, host_cpus=cpus, **raw)
 
     if not valid_pubkey(cfg.authorized_key):
         raise ConfigError("authorized_key is not a valid SSH public key line.")

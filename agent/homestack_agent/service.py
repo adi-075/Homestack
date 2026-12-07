@@ -20,7 +20,7 @@ from pathlib import Path
 from . import __version__, disks
 
 from .config import Config
-from .distros import DEFAULT_DISTRO, DISTROS, catalog
+from .distros import DEFAULT_DISTRO, DISTROS, catalog, works_here
 from .lima import Lima, LimaError, VMInfo, engine_available
 from .store import Store
 from .usage import UsageTracker, host_memory_pressure, parse_sample
@@ -150,6 +150,9 @@ class Service:
         lim = self.cfg.limits
         if distro not in DISTROS or distro not in self.cfg.distros:
             raise ServiceError(f"Distro '{distro}' isn't available. Choose from: {', '.join(self.cfg.distros)}.")
+        if not works_here(DISTROS[distro]):
+            raise ServiceError(f"{DISTROS[distro].name} doesn't boot on Apple Silicon Macs yet "
+                               "(its Lima image is broken). Pick another distro.")
         if kind == "desktop" and not DISTROS[distro].desktop:
             raise ServiceError(f"{DISTROS[distro].name} is server-only in Homestack. "
                                "Desktops work with Ubuntu, Debian, Fedora and Arch.")
@@ -317,6 +320,8 @@ class Service:
             "engines": self.engines(),
             "default_engine": self.cfg.vm_type,
             "distros": [d for d in catalog() if d["id"] in self.cfg.distros],
+            "host_memory_gib": self.cfg.host_memory_gib,
+            "host_cpus": self.cfg.host_cpus,
         }
 
     def desktop_info(self, name: str) -> dict:

@@ -6,6 +6,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **VM sizes follow your Mac.** Homestack reads the host Mac's memory and cores. VMs can use all
+  cores but one, and memory up to what macOS can spare (a quarter is kept, at least 3 GB:
+  8 GB → 5, 16 GB → 12, 32 GB → 24). Existing installs switch over on update unless you changed those numbers.
 - Automatic update checks: Homestack asks GitHub every few hours and, when `main` has new
   changes, asks before updating. **Update Now** runs `./update.sh` in Terminal, so you see it
   and type your password yourself on the Mac that runs your VMs. Also **Check for updates…**
@@ -29,6 +32,7 @@ and versions follow [Semantic Versioning](https://semver.org).
   (it used to vanish, so the VM seemed to disappear for no reason).
 - The memory guard stopped VMs too eagerly on 8 GB Macs, even one you had just created. It now
   acts only on critical memory pressure lasting about 3 minutes and spares VMs used in the last 15 minutes.
+- Arch Linux is hidden on Apple Silicon Macs: Lima's Arch image doesn't boot there, so creating it always failed.
 
 ## [0.6.0] - 2026-12-07
 

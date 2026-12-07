@@ -91,6 +91,8 @@ struct Limits: Codable, Hashable {
     let minDiskGib: Int
     let totalMemoryGib: Double
     let totalDiskGib: Int?
+    let hostMemoryGib: Double?  // the Mac that runs the VMs (newer agents only)
+    let hostCpus: Int?
     let idleStopMinutes: Int
     let vmUser: String
     let blockLan: Bool

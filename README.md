@@ -67,7 +67,7 @@ No cloud account, no subscription, no telemetry. Your Mac stays a normal Mac.
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/assets/icons/laptop.svg" width="28" align="left">&nbsp;<b>One Mac is enough</b><br>Run VMs on the Mac you're using. Have a spare Mac mini or old laptop? Make it the host, and use it from your main Mac.</td>
-<td width="50%" valign="top"><img src="docs/assets/icons/vms.svg" width="28" align="left">&nbsp;<b>One-click VMs</b><br>Pick a size and go. Seven distros: Ubuntu, Debian, Fedora, AlmaLinux, CentOS Stream, Arch and openSUSE.</td>
+<td width="50%" valign="top"><img src="docs/assets/icons/vms.svg" width="28" align="left">&nbsp;<b>One-click VMs</b><br>Pick a size and go. Seven distros: Ubuntu, Debian, Fedora, AlmaLinux, CentOS Stream, Arch (Intel Macs only for now) and openSUSE. Sizes follow your Mac's memory and cores.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/snapshot.svg" width="28" align="left">&nbsp;<b>Snapshots</b><br>Save a VM's state before anything risky. They're APFS clones, so they take almost no space until the VM changes.</td>

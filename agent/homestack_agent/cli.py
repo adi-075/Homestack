@@ -44,12 +44,12 @@ block_lan = true             # VMs can reach the internet but not your home netw
 
 [limits]
 max_vms = 4
-max_cpus = 4
-max_memory_gib = 4.0
+max_cpus = "auto"           # "auto": all cores but one (or a number)
+max_memory_gib = "auto"     # "auto": the whole VM memory budget (or a number)
 min_memory_gib = 0.5
 max_disk_gib = 40
 min_disk_gib = 5
-total_memory_gib = 5.0       # all running VMs together (8 GB host Mac: keep this ~5)
+total_memory_gib = "auto"   # all running VMs together. "auto" leaves macOS a quarter (at least 3 GB)
 total_disk_gib = 120         # all VM disks together
 min_free_disk_gib = 15       # keep this much free space on the Mac
 desktop_min_memory_gib = 2.0

@@ -21,6 +21,9 @@ def env(tmp_path, monkeypatch, capsys):
     fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("FAKE_LIMA_STATE", str(tmp_path / "lima.json"))
     monkeypatch.setenv("HOMESTACK_FAKE_VZ", "1")
+    # Same answers on every machine: an 8 GB, 5-core Mac -> 4 CPUs, 5 GiB per VM and in total.
+    import homestack_agent.config as _cfg
+    monkeypatch.setattr(_cfg, "host_specs", lambda: (8.0, 5))
 
     cfg_path = tmp_path / "agent.toml"
     assert cli_main(["--config", str(cfg_path), "init", "--key", KEY]) == 0

@@ -688,3 +688,36 @@ def test_vms_made_outside_homestack_are_marked(client, env):
     svc.store.drop_vm("web1")  # same as a VM Lima made on its own: no Homestack record
     v = c.get("/v1/vms").json()["vms"][0]
     assert v["managed"] is False
+
+
+# -- VM sizes follow the host Mac ----------------------------------------------------------------
+def test_auto_limits_fit_the_mac():
+    from homestack_agent.config import auto_limits
+    assert auto_limits(8, 8) == {"max_cpus": 7, "max_memory_gib": 5.0, "total_memory_gib": 5.0}
+    assert auto_limits(16, 10)["total_memory_gib"] == 12.0
+    assert auto_limits(32, 12)["total_memory_gib"] == 24.0
+    assert auto_limits(4, 1) == {"max_cpus": 1, "max_memory_gib": 1.0, "total_memory_gib": 1.0}
+
+
+def test_auto_and_fixed_limits_in_config(tmp_path, monkeypatch):
+    from homestack_agent import config as C
+    monkeypatch.setattr(C, "host_specs", lambda: (16.0, 10))
+    key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl test"
+    p = tmp_path / "agent.toml"
+    p.write_text(f'token_sha256 = "{"a" * 64}"\nauthorized_key = "{key}"\n'
+                 '[limits]\nmax_cpus = "auto"\nmax_memory_gib = 6.0\n')
+    p.chmod(0o600)
+    cfg = C.load_config(p)
+    assert cfg.limits.max_cpus == 9            # auto
+    assert cfg.limits.max_memory_gib == 6.0    # your number is kept
+    assert cfg.limits.total_memory_gib == 12.0  # missing = auto
+    assert (cfg.host_memory_gib, cfg.host_cpus) == (16.0, 10)
+
+
+def test_arch_hidden_on_apple_silicon(client, monkeypatch):
+    from homestack_agent import distros, service as S
+    c, svc = client
+    monkeypatch.setattr(distros, "on_apple_silicon", lambda: True)
+    assert "arch" not in {d["id"] for d in svc.limits()["distros"]}
+    r = c.post("/v1/vms", json={"name": "archy", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "distro": "arch"})
+    assert r.status_code == 400 and "Apple Silicon" in r.json()["detail"]
