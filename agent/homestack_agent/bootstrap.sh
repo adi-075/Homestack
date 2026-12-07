@@ -135,13 +135,22 @@ esac
 # ---- 5. desktop (XFCE, VNC only on 127.0.0.1 inside the VM) -------------------------------
 if [ "$DESKTOP" = "true" ]; then
   case "$FAMILY" in
-    debian) pkg_install xfce4 xfce4-terminal dbus-x11 x11-xserver-utils tigervnc-standalone-server tigervnc-common fonts-dejavu ;;
+    debian)
+      pkg_install xfce4 xfce4-terminal dbus-x11 x11-xserver-utils tigervnc-standalone-server tigervnc-common fonts-dejavu
+      # Newer Debian/Ubuntu moved vncpasswd into tigervnc-tools; older ones don't have that package.
+      command -v vncpasswd >/dev/null 2>&1 || command -v tigervncpasswd >/dev/null 2>&1 \
+        || pkg_install tigervnc-tools || true
+      ;;
     fedora) dnf install -y -q @xfce-desktop-environment tigervnc-server dbus-x11 ;;
     arch) pkg_install xfce4 tigervnc ;;
     *) echo "homestack: no desktop support on $FAMILY"; exit 1 ;;
   esac
   XVNC="$(command -v Xvnc || command -v Xtigervnc || echo /usr/bin/Xvnc)"
-  VNCPASSWD="$(command -v vncpasswd || command -v tigervncpasswd || echo /usr/bin/vncpasswd)"
+  VNCPASSWD="$(command -v vncpasswd || command -v tigervncpasswd || true)"
+  if [ -z "$VNCPASSWD" ]; then
+    echo "homestack: the desktop installed, but its VNC password tool (vncpasswd) is missing" >&2
+    exit 1
+  fi
   install -d -m 700 -o "$VM_USER" -g "$(id -gn "$VM_USER")" "/home/$VM_USER/.vnc"
   printf '%s\n' "$VNC_PASSWORD" | "$VNCPASSWD" -f > "/home/$VM_USER/.vnc/passwd"
   chown "$VM_USER:$(id -gn "$VM_USER")" "/home/$VM_USER/.vnc/passwd"

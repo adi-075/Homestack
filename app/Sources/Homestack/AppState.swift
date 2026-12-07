@@ -27,6 +27,7 @@ final class AppState: ObservableObject {
     @Published var schedules: [Schedule] = []
     @Published var pending: [String: Job] = [:]  // vm name -> running job
     @Published var lastError: String?
+    @Published var jobFailure: String?  // stays until you dismiss it, unlike lastError
     @Published var agentVersion: String?
     @Published var update: UpdateChecker.Status?  // set when GitHub has changes this build doesn't
     @AppStorage("autoCheckUpdates") var autoCheckUpdates: Bool = true
@@ -332,7 +333,12 @@ final class AppState: ObservableObject {
             guard let j = try? await client.job(job.id) else { continue }
             if j.isFinished {
                 pending[name] = nil
-                if j.state == "failed" { lastError = "\(j.action.capitalized) \(name) failed: \(j.error ?? "unknown error")" }
+                if j.state == "failed" {
+                    let why = j.error ?? "unknown error"
+                    jobFailure = j.action == "create"
+                        ? "Couldn't create \(name), so Homestack removed it. Reason: \(why)"
+                        : "\(j.action.capitalized) \(name) failed: \(why)"
+                }
                 if j.action == "delete" && j.state == "done" { SSHConfig.forgetHostKey(alias: "hs-\(name)") }
             } else {
                 pending[name] = j

@@ -21,6 +21,7 @@ struct HostMenuView: View {
                     Text("./host/install.sh --repair").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 }
             }
+            JobFailureBanner()
             UpdateBanner()
             if let err = state.lastError {
                 Label(err, systemImage: "exclamationmark.triangle.fill")
