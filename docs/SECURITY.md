@@ -48,6 +48,7 @@ flowchart LR
 | **Budgets** | Memory, disk and free-space limits, plus automatic stopping of the least recently used idle VM under memory pressure, keep VMs from starving or filling up macOS. |
 | **Inside each VM** | Key-only SSH, root login off, an `nftables` firewall, automatic security updates, and traffic to private networks (your LAN) blocked by default. |
 | **Same-Mac setups** | No jump user, no Remote Login needed. The menu talks to the agent on `127.0.0.1` with a key kept in your Keychain. |
+| **App signing** | Builds are signed with a local key made once on each Mac (`Homestack Local Signing`, login keychain, usable only by `codesign`). It keeps Keychain access stable across updates. Other Macs don't trust it, and it signs nothing else. |
 | **Shared network** | Opt-in per VM. VMs on it reach each other on a private subnet; your home network stays blocked. |
 | **Imported VMs (.hsvm)** | Checked before use: only three plain files allowed, no links or paths; disks may not reference other files; the sender's Lima settings are ignored; your own SSH key replaces theirs. See [SHARING.md](SHARING.md). |
 | **Snapshots and exports** | Stored inside `vmhost`'s home (mode 700), counted against free-space limits, pruned automatically. |

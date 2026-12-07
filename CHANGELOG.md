@@ -32,6 +32,8 @@ and versions follow [Semantic Versioning](https://semver.org).
   (it used to vanish, so the VM seemed to disappear for no reason).
 - The memory guard stopped VMs too eagerly on 8 GB Macs, even one you had just created. It now
   acts only on critical memory pressure lasting about 3 minutes and spares VMs used in the last 15 minutes.
+- Keychain no longer asks for your password after every update: builds are signed with a local key
+  that stays the same (made once, kept in your login keychain). It asks one last time after this update.
 - Arch Linux is hidden on Apple Silicon Macs: Lima's Arch image doesn't boot there, so creating it always failed.
 
 ## [0.6.0] - 2026-12-07
