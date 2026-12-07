@@ -16,6 +16,7 @@ struct MenuView: View {
                     Text(busy).font(.caption).foregroundStyle(.secondary)
                 }
             }
+            JobFailureBanner()
             UpdateBanner()
             if let note = state.versionMismatch {
                 Label(note, systemImage: "arrow.down.circle")

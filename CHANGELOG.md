@@ -24,6 +24,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 - New VM showed only Ubuntu (and one engine) if loading the list failed once; it now retries.
 - New VM window opened too short to show sizes and the Create button.
 - VMs made outside Homestack (e.g. with `limactl` directly) are now labeled, since shells and screens can't reach them.
+- Desktop VMs failed to create on newer Ubuntu, which moved `vncpasswd` into the `tigervnc-tools` package.
+- When creating a VM fails, the menu now says why and keeps the message until you close it
+  (it used to vanish, so the VM seemed to disappear for no reason).
 
 ## [0.6.0] - 2026-12-07
 

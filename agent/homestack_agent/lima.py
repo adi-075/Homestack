@@ -84,7 +84,10 @@ class Lima:
             raise LimaError(f"limactl {args[0]} timed out after {timeout}s") from e
         if proc.returncode != 0:
             # Keep the tail only; Lima logs can be long.
-            tail = (proc.stderr or proc.stdout).strip().splitlines()[-5:]
+            # needrestart's "No ... outdated ..." notes aren't errors; drop them and blank lines.
+            lines = [ln for ln in (proc.stderr or proc.stdout).strip().splitlines()
+                     if ln.strip() and not (ln.startswith("No ") and "outdated" in ln)]
+            tail = lines[-5:]
             raise LimaError(f"limactl {args[0]} failed: " + " | ".join(tail))
         return proc.stdout
 
