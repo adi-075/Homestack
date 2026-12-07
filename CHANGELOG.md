@@ -17,6 +17,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 ### Fixed
 - "Slow down." while creating a VM: the menu now checks only the job every 2 seconds (full refresh every 6),
   the agent allows more requests per minute, and a rate-limit reply is retried quietly instead of shown.
+- New VM showed only Ubuntu (and one engine) if loading the list failed once; it now retries.
+- New VM window opened too short to show sizes and the Create button.
+- VMs made outside Homestack (e.g. with `limactl` directly) are now labeled, since shells and screens can't reach them.
 
 ## [0.6.0] - 2026-12-07
 

@@ -24,6 +24,7 @@ struct VM: Codable, Identifiable, Hashable {
     let sshUser: String
     let usage: Usage?
     let network: String?    // "isolated" or "shared"
+    let managed: Bool?      // false: not made by Homestack (its SSH port isn't allowed through the jump user)
     let snapshots: Int?
 
     var isRunning: Bool { status == "Running" }

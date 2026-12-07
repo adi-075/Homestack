@@ -29,6 +29,11 @@ struct VMRowView: View {
                 Text("\(state.distro(for: vm)?.name ?? "Linux") · \(vm.cpus) CPU · \(vm.memoryGib.gb) · \(vm.diskGib.gb)"
                      + (vm.isShared ? " · shared net" : ""))
                     .font(.caption).foregroundStyle(.secondary)
+                if vm.managed == false {
+                    Text("Not made by Homestack: shells and screens won't open. Delete it and use New VM.")
+                        .font(.caption2).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer(minLength: 4)

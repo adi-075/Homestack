@@ -277,8 +277,9 @@ final class AppState: ObservableObject {
                 let h = try await client.health()
                 agentVersion = h.version
                 if isHost { hostReachable = true } else { tunnel.markUp() }
-                limits = try await client.limits()
             }
+            // Distros, engines and limits: load until we have them (a failed try is retried next refresh).
+            if limits == nil { limits = try await client.limits() }
             vms = try await client.vms()
             schedules = try await client.schedules()
             hostInfo = try await client.host()
