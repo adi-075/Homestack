@@ -1,0 +1,7 @@
+# Secret-scan settings. Test files use made-up keys and tokens on purpose.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake test credentials"
+paths = ['''agent/tests/.*''']

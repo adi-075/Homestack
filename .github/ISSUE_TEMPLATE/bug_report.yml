@@ -1,0 +1,38 @@
+name: 🐞 Bug report
+description: Something doesn't work as expected.
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make Homestack better! Please **don't** paste keys, tokens or pairing codes.
+        Security problems go to [private reporting](https://github.com/adi-075/Homestack/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options: [client Mac app, host Mac host menu, Installer / scripts, Agent / VMs, Web page, Docs]
+    validations: { required: true }
+  - type: textarea
+    id: check
+    attributes:
+      label: Health check output
+      description: On the host Mac, run `./host/install.sh --check` and paste the result. It has no secrets in it.
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: "Homestack 0.5.0 · macOS 15.2 (host) / 15.1 (client) · Lima 1.0.3"
+    validations: { required: true }
+  - type: input
+    id: hardware
+    attributes:
+      label: Host Mac model
+      placeholder: "M1, 8 GB, 256 GB"

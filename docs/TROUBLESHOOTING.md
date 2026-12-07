@@ -1,0 +1,73 @@
+# Troubleshooting
+
+Start with the health check on the host Mac. It finds and explains most problems:
+
+```bash
+cd ~/Developer/Homestack && ./host/install.sh --check
+```
+
+`--repair` fixes what it safely can. Still stuck? [Open an issue](https://github.com/adi-075/Homestack/issues/new/choose)
+and paste the `--check` output (it contains no secrets).
+
+## Connecting
+
+**"Connection closed" right after the key is accepted**
+macOS refuses logins for users whose shell isn't in `/etc/shells`. Homestack ≥ 0.4 sets `hsjump`'s
+shell to `/bin/sh` (it still can't run commands; the key only allows tunnels). Run `./host/install.sh --repair`.
+
+**"Permission denied" even with the right key**
+Remote Login may be limited to certain users. `--repair` adds `hsjump` to the Remote Login access list.
+You can also check System Settings → General → Sharing → Remote Login (i) → "Allow access for".
+
+**"Can't open user config file …/Application"**
+An old SSH config broke on the space in "Application Support". Update both Macs (`./update.sh`). The new
+config quotes the path.
+
+**"Address already in use" (port 17878)**
+A leftover tunnel from a crash. The app now cleans it up on its own. If it ever sticks, quit Homestack,
+then run `pkill -f 127.0.0.1:17878` and reopen.
+
+**It worked at home but not at a café**
+Expected for now: remote access is coming soon. Both Macs must be on the same network.
+
+**Can't find the host Mac on the network**
+Make sure both Macs are on the same Wi-Fi (not a guest network) and the host Mac isn't asleep. In
+System Settings → Energy on the host Mac, turn on "Prevent automatic sleeping" and "Wake for network access".
+
+## The host menu on the host Mac
+
+**I don't see the Homestack icon on the host Mac**
+Run `./host/install.sh --repair` on the host Mac. It builds the menu app, installs it, opens it, and sets it to open at
+login. It needs the Command Line Tools (`xcode-select --install`). If the menu bar is crowded (especially with a notch),
+the icon can hide behind other icons. Quit a few menu bar apps to check.
+
+**"Homestack wants to use your Keychain"**
+Click **Always Allow**. Each local build gets a new signature, so macOS may ask once after an update.
+`--repair` and `--update` re-grant access for you.
+
+**Headless host Mac, no menu wanted**
+Run the installer with `HOMESTACK_NO_MENU=1`.
+
+## VMs
+
+**Creating a VM takes a long time**
+The first VM of each distro downloads its image. Later ones reuse it. Desktop VMs also install XFCE (5-10 minutes).
+
+**"Not enough disk" / "over budget"**
+Homestack keeps free space for macOS and counts each VM's maximum disk size. Delete unused VMs, or lower
+the size when creating. VM disks are thin: a 20 GB disk uses about 2-3 GB at first.
+
+**A VM stopped on its own**
+That's idle auto-stop (no sessions and low CPU for 30 minutes) or memory pressure on the host Mac.
+Change the timeout in the agent settings, or start it again.
+
+**Screen Sharing shows a black screen**
+Give a new desktop VM a minute after it starts. If it stays black, use **Restart** on the VM.
+
+## Building
+
+**`swift build` fails with a macro or `@State` error**
+You need the Command Line Tools from macOS 13 or later. Run `softwareupdate --list` and install updates.
+
+**The build is slow or files appear on my other Mac**
+The project is in an iCloud-synced folder. Move it to `~/Developer`.

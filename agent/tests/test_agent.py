@@ -1,0 +1,447 @@
+import json
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+
+from homestack_agent.api import create_app
+from homestack_agent.config import ConfigError, load_config
+from homestack_agent.scheduler import next_due, tick
+from homestack_agent.service import Service
+from homestack_agent.validation import valid_name, valid_pubkey
+
+from conftest import wait_job
+
+
+@pytest.fixture
+def client(env):
+    svc = Service(env["cfg"])
+    c = TestClient(create_app(svc))
+    c.headers.update({"Authorization": f"Bearer {env['token']}"})
+    return c, svc
+
+
+def create(c, name="web1", cpus=2, mem=1.5, disk=10):
+    r = c.post("/v1/vms", json={"name": name, "cpus": cpus, "memory_gib": mem, "disk_gib": disk})
+    return r
+
+
+# -- validation ----------------------------------------------------------------------
+@pytest.mark.parametrize("name", ["web1", "a", "my-vm-2"])
+def test_good_names(name):
+    assert valid_name(name)
+
+
+@pytest.mark.parametrize("name", ["", "Web1", "1web", "web_1", "web;rm -rf", "-x", "x-", "a" * 33, "default", "../etc"])
+def test_bad_names(name):
+    assert not valid_name(name)
+
+
+def test_pubkeys():
+    assert valid_pubkey("ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAA= Secretive@mac")
+    assert not valid_pubkey('ssh-ed25519 AAAA" ; touch /pwned "')
+    assert not valid_pubkey("ssh-ed25519 AAAA $(whoami)")
+
+
+# -- auth & config ---------------------------------------------------------------------
+def test_requires_token(env):
+    c = TestClient(create_app(Service(env["cfg"])))
+    assert c.get("/v1/vms").status_code == 401
+    assert c.get("/v1/vms", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert c.get("/v1/health").status_code == 200
+
+
+def test_lockout_after_bad_tokens(env):
+    c = TestClient(create_app(Service(env["cfg"])))
+    for _ in range(10):
+        c.get("/v1/vms", headers={"Authorization": "Bearer wrong"})
+    # Even the right token is refused during lockout.
+    r = c.get("/v1/vms", headers={"Authorization": f"Bearer {env['token']}"})
+    assert r.status_code == 429
+
+
+def test_config_must_be_private(env):
+    env["cfg_path"].chmod(0o644)
+    with pytest.raises(ConfigError):
+        load_config(env["cfg_path"])
+
+
+def test_config_rejects_public_listen(env):
+    p = env["cfg_path"]
+    p.write_text(p.read_text().replace('listen_host = "127.0.0.1"', 'listen_host = "0.0.0.0"'))
+    with pytest.raises(ConfigError):
+        load_config(p)
+
+
+def test_init_with_token_hash(tmp_path, capsys):
+    import hashlib
+
+    from homestack_agent.cli import main
+    from conftest import KEY
+
+    token = "hs_made_on_the_client"
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    cfg_path = tmp_path / "a.toml"
+    assert main(["--config", str(cfg_path), "init", "--key", KEY, "--token-sha256", digest]) == 0
+    out = capsys.readouterr().out
+    assert "hs_" not in out  # nothing secret printed
+    assert load_config(cfg_path).check_token(token)
+    assert main(["--config", str(tmp_path / "b.toml"), "init", "--key", KEY, "--token-sha256", "nothex"]) == 1
+
+
+# -- VM lifecycle ----------------------------------------------------------------------
+def test_create_start_stop_delete(client, env):
+    c, _ = client
+    r = create(c)
+    assert r.status_code == 202, r.text
+    assert wait_job(c, c.headers, r.json()["id"])["state"] == "done"
+
+    vms = c.get("/v1/vms").json()["vms"]
+    assert vms[0]["name"] == "web1" and vms[0]["status"] == "Running"
+    assert vms[0]["memory_gib"] == 1.5 and vms[0]["ssh_port"] == 60100
+
+    # Bootstrap got the configured key, not anything from the request.
+    script = (env["tmp"] / "lima.json.bootstrap").read_text()
+    assert "test@example.invalid" in script and "@@" not in script
+
+    # limactl was called in plain mode with no shell-string arguments.
+    calls = [json.loads(l) for l in (env["tmp"] / "lima.json.log").read_text().splitlines()]
+    create_call = next(a for a in calls if a[0] == "create")
+    assert "--plain" in create_call and "--vm-type=vz" in create_call
+
+    assert c.get("/v1/vms/web1/ssh").json() == {
+        "name": "web1", "host": "127.0.0.1", "port": 60100, "user": "dev", "host_alias": "hs-web1"
+    }
+    assert wait_job(c, c.headers, c.post("/v1/vms/web1/stop").json()["id"])["state"] == "done"
+    assert wait_job(c, c.headers, c.delete("/v1/vms/web1").json()["id"])["state"] == "done"
+    assert c.get("/v1/vms").json()["vms"] == []
+
+
+def test_limits_enforced(client):
+    c, _ = client
+    assert create(c, cpus=99).status_code == 422  # beyond schema
+    assert create(c, cpus=8).status_code == 400  # beyond configured limit
+    assert create(c, mem=0.7).status_code == 400  # not a 0.5 step
+    assert create(c, disk=2).status_code == 422
+    assert create(c, name="bad name").status_code == 422
+
+
+def test_memory_budget(client):
+    c, _ = client
+    assert wait_job(c, c.headers, create(c, "a1", mem=3).json()["id"])["state"] == "done"
+    r = create(c, "a2", mem=3)  # 3 + 3 > 5 GiB budget
+    assert r.status_code == 409 and "memory" in r.json()["detail"]
+
+
+def test_duplicate_and_unknown(client):
+    c, _ = client
+    wait_job(c, c.headers, create(c).json()["id"])
+    assert create(c).status_code == 409
+    assert c.post("/v1/vms/nope/start").status_code == 404
+
+
+def test_failed_create_cleans_up(client, monkeypatch):
+    c, svc = client
+    monkeypatch.setenv("FAKE_FAIL_CREATE", "1")
+    j = wait_job(c, c.headers, create(c).json()["id"])
+    assert j["state"] == "failed"
+    assert svc.store.used_ports() == set()
+
+
+def test_ports_are_reused(client):
+    c, _ = client
+    wait_job(c, c.headers, create(c, "a1", mem=1).json()["id"])
+    wait_job(c, c.headers, create(c, "a2", mem=1).json()["id"])
+    wait_job(c, c.headers, c.delete("/v1/vms/a1").json()["id"])
+    wait_job(c, c.headers, create(c, "a3", mem=1).json()["id"])
+    ports = {v["name"]: v["ssh_port"] for v in c.get("/v1/vms").json()["vms"]}
+    assert ports == {"a2": 60101, "a3": 60100}
+
+
+# -- idle auto-stop --------------------------------------------------------------------
+def test_idle_stop(client, monkeypatch):
+    c, svc = client
+    wait_job(c, c.headers, create(c).json()["id"])
+    assert svc.check_idle() == []  # no reading yet: never stop blind
+
+    monkeypatch.setenv("FAKE_SESSIONS", "1")  # someone is logged in
+    svc.sample_usage(); svc.sample_usage()
+    svc.store.set_vm_meta("web1", last_active=time.time() - 31 * 60)
+    svc.sample_usage()  # the login marks it active again
+    assert svc.check_idle() == []
+
+    monkeypatch.setenv("FAKE_SESSIONS", "0")
+    svc.sample_usage()
+    svc.store.set_vm_meta("web1", last_active=time.time() - 31 * 60)
+    assert svc.check_idle() == ["web1"]
+    time.sleep(0.5)
+    assert c.get("/v1/vms").json()["vms"][0]["status"] == "Stopped"
+
+
+def test_busy_vm_without_users_is_not_stopped(client, monkeypatch):
+    c, svc = client
+    wait_job(c, c.headers, create(c).json()["id"])
+    monkeypatch.setenv("FAKE_SESSIONS", "0")
+    monkeypatch.setenv("FAKE_CPU", "0.6")  # a build running, nobody logged in
+    for _ in range(4):
+        svc.store.set_vm_meta("web1", last_active=time.time() - 31 * 60)
+        svc.sample_usage()
+    assert svc.check_idle() == []
+    usage = c.get("/v1/vms").json()["vms"][0]["usage"]
+    assert usage["cpu_pct"] == 60.0 and usage["cpu_avg"] > 50 and len(usage["history"]) == 3
+    assert usage["mem_used_gib"] == 0.95
+
+
+def test_keep_awake(client):
+    c, svc = client
+    wait_job(c, c.headers, create(c).json()["id"])
+    c.put("/v1/vms/web1/keep-awake", json={"keep_awake": True})
+    svc.store.set_vm_meta("web1", last_active=0)
+    assert svc.check_idle() == []
+
+
+# -- schedules ---------------------------------------------------------------------------
+def test_schedule_validation(client):
+    c, _ = client
+    bad = [
+        {"action": "create", "vm": "x1", "when": {"type": "daily", "time": "09:00"}},  # no spec
+        {"action": "stop", "vm": "x1", "when": {"type": "daily", "time": "25:00"}},
+        {"action": "stop", "vm": "x1", "when": {"type": "once", "at": "2027-01-01T09:00:00"}},  # no tz
+        {"action": "stop", "vm": "x1", "when": {"type": "daily", "time": "09:00", "tz": "Mars/Base"}},
+        {"action": "reboot", "vm": "x1", "when": {"type": "daily", "time": "09:00"}},
+    ]
+    for body in bad:
+        assert c.post("/v1/schedules", json=body).status_code == 422, body
+
+
+def test_schedule_runs_once(client):
+    c, svc = client
+    at = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+    r = c.post("/v1/schedules", json={
+        "action": "create", "vm": "sched1", "when": {"type": "once", "at": at},
+        "spec": {"cpus": 1, "memory_gib": 1, "disk_gib": 10},
+    })
+    assert r.status_code == 201, r.text
+    assert tick(svc) == [r.json()["id"]]
+    assert tick(svc) == []  # does not fire twice
+    deadline = time.time() + 10
+    while time.time() < deadline and not c.get("/v1/vms").json()["vms"]:
+        time.sleep(0.05)
+    while time.time() < deadline and any(j["state"] != "done" for j in c.get("/v1/jobs").json()["jobs"]):
+        time.sleep(0.05)
+    assert c.get("/v1/vms").json()["vms"][0]["status"] == "Running"
+
+
+def test_daily_due_logic():
+    s = {"when": {"type": "daily", "time": "09:00", "tz": "America/New_York", "days": [0, 1, 2, 3, 4]}}
+    mon_905 = datetime(2026, 12, 7, 14, 5, tzinfo=timezone.utc)  # Mon 09:05 New York
+    assert next_due(s, mon_905) is not None
+    assert next_due(s, mon_905 - timedelta(minutes=10)) is None  # too early
+    assert next_due(s, mon_905 + timedelta(hours=1)) is None  # past grace window
+    assert next_due(s, mon_905 + timedelta(days=5)) is None  # Saturday
+    s["last_run"] = next_due(s, mon_905).timestamp()
+    assert next_due(s, mon_905) is None  # already ran today
+
+
+# -- usage maths -------------------------------------------------------------------------
+def test_ring_and_ewma():
+    from homestack_agent.usage import EWMA, Ring, parse_sample
+
+    r = Ring(3)
+    for v in range(5):
+        r.push(v)
+    assert r.values() == [2, 3, 4]
+    e = EWMA(0.5)
+    assert e.update(10) == 10 and e.update(0) == 5
+    s = parse_sample("cpu  10 0 10 80 0 0 0 0 0 0\nMemTotal: 100 kB\nMemAvailable: 40 kB\n2\n")
+    assert (s.cpu_busy, s.cpu_total, s.sessions) == (20, 100, 2)
+    assert parse_sample("garbage") is None
+
+
+# -- memory pressure: least recently used idle VM goes first ---------------------------------
+def test_pressure_stops_lru(client):
+    c, svc = client
+    for n in ("old", "new"):
+        wait_job(c, c.headers, create(c, n, mem=1).json()["id"])
+    svc.sample_usage()
+    svc.store.set_vm_meta("old", last_active=100)
+    svc.store.set_vm_meta("new", last_active=200)
+    assert svc.relieve_pressure(level=2) is None  # one warning isn't enough
+    assert svc.relieve_pressure(level=2) == "old"
+    assert svc.relieve_pressure(level=1) is None  # back to normal resets
+
+
+# -- desktop VMs & engines ----------------------------------------------------------------------
+def test_desktop_vm(client, env):
+    c, svc = client
+    r = c.post("/v1/vms", json={"name": "desk1", "cpus": 2, "memory_gib": 1, "disk_gib": 20, "kind": "desktop"})
+    assert r.status_code == 400 and "Desktop VMs need" in r.json()["detail"]
+    r = c.post("/v1/vms", json={"name": "desk1", "cpus": 2, "memory_gib": 2, "disk_gib": 20, "kind": "desktop"})
+    assert wait_job(c, c.headers, r.json()["id"])["state"] == "done"
+    script = (env["tmp"] / "lima.json.bootstrap").read_text()
+    assert 'DESKTOP="true"' in script and "tigervnc" in script
+    info = c.get("/v1/vms/desk1/desktop").json()
+    assert info["vnc_port"] == 5901 and len(info["vnc_password"]) == 8 and info["vnc_password"].isalnum()
+    assert info["vnc_password"] in script
+    assert c.get("/v1/vms").json()["vms"][0]["kind"] == "desktop"
+    wait_job(c, c.headers, create(c, "srv1", mem=1).json()["id"])
+    assert c.get("/v1/vms/srv1/desktop").status_code == 409
+
+
+def test_engine_choice(client, monkeypatch):
+    c, _ = client
+    import homestack_agent.lima as lima_mod
+    monkeypatch.setattr(lima_mod.shutil if hasattr(lima_mod, "shutil") else __import__("shutil"), "which", lambda _: None)
+    r = c.post("/v1/vms", json={"name": "q1", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "engine": "qemu"})
+    assert r.status_code == 400 and "brew install qemu" in r.json()["detail"]
+    assert c.get("/v1/limits").json()["engines"] == ["vz"]
+
+
+def test_disk_budget(client):
+    c, svc = client
+    wait_job(c, c.headers, create(c, "d1", mem=1, disk=40).json()["id"])
+    wait_job(c, c.headers, create(c, "d2", mem=1, disk=40).json()["id"])
+    wait_job(c, c.headers, create(c, "d3", mem=1, disk=40).json()["id"])
+    r = create(c, "d4", mem=1, disk=10)
+    assert r.status_code == 409 and "Disk budget" in r.json()["detail"]
+
+
+# -- CLI socket app & dashboard ---------------------------------------------------------------------
+def test_local_app_needs_no_token(env):
+    local = TestClient(create_app(Service(env["cfg"]), local=True))
+    assert local.get("/v1/vms").status_code == 200
+    assert local.get("/").status_code == 404  # no dashboard on the CLI socket
+
+
+def test_dashboard(client):
+    c, _ = client
+    r = TestClient(c.app).get("/")
+    assert r.status_code == 200 and "Homestack" in r.text
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert TestClient(c.app).get("/app.js").headers["content-type"].startswith("text/javascript")
+
+
+def test_ctl(env, monkeypatch, capsys):
+    from homestack_agent import ctl
+
+    svc = Service(env["cfg"])
+    local = TestClient(create_app(svc, local=True))
+
+    def fake_call(method, path, body=None, sock=None):
+        r = local.request(method, "/v1" + path, json=body)
+        if r.status_code >= 400:
+            raise ctl.CtlError(r.json()["detail"])
+        return r.json()
+
+    monkeypatch.setattr(ctl, "call", fake_call)
+    monkeypatch.setattr(ctl.time, "sleep", lambda _: None)
+    assert ctl.main(["create", "cli1", "--mem", "1", "--disk", "10"]) == 0
+    assert ctl.main(["ls"]) == 0
+    out = capsys.readouterr().out
+    assert "cli1" in out and "Running" in out
+    assert ctl.main(["top", "--once"]) == 0
+    assert ctl.main(["create", "Bad"]) == 1
+    assert ctl.main(["create", "deb1", "--distro", "debian", "--mem", "1", "--disk", "10"]) == 0
+    assert ctl.main(["update", "--all"]) == 0
+    assert ctl.main(["distros"]) == 0
+    out = capsys.readouterr().out
+    assert "debian" in out and "update deb1" in out and "Fedora" in out
+
+
+def test_jump_key_line(env, capsys):
+    from homestack_agent.cli import main
+    from conftest import KEY
+
+    assert main(["--config", str(env["cfg_path"]), "jump-keys"]) == 0
+    line = capsys.readouterr().out.strip()
+    assert line.startswith("restrict,port-forwarding,")
+    assert 'permitopen="127.0.0.1:7878"' in line and 'permitopen="127.0.0.1:60103"' in line
+    assert 'permitopen="127.0.0.1:60104"' not in line  # only the VM port pool
+    assert 'permitlisten="127.0.0.1:1"' in line and 'command="/usr/bin/false"' in line
+    assert line.endswith(KEY)
+
+
+# -- distros & patching --------------------------------------------------------------------------
+def test_distros(client, env):
+    c, _ = client
+    lim = c.get("/v1/limits").json()
+    assert {d["id"] for d in lim["distros"]} >= {"ubuntu", "debian", "fedora", "arch"}
+    r = c.post("/v1/vms", json={"name": "f1", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "distro": "fedora"})
+    assert wait_job(c, c.headers, r.json()["id"])["state"] == "done"
+    state = json.loads((env["tmp"] / "lima.json").read_text())
+    assert state["f1"]["template"] == "template:fedora"  # Lima 2 style
+    assert c.get("/v1/vms").json()["vms"][0]["distro"] == "fedora"
+    # unknown distro / desktop on a server-only distro
+    assert c.post("/v1/vms", json={"name": "x1", "cpus": 1, "memory_gib": 1, "disk_gib": 10,
+                                   "distro": "windows"}).status_code == 400
+    r = c.post("/v1/vms", json={"name": "x2", "cpus": 2, "memory_gib": 2, "disk_gib": 20,
+                                "distro": "almalinux", "kind": "desktop"})
+    assert r.status_code == 400 and "server-only" in r.json()["detail"]
+
+
+def test_lima1_template_prefix(client, env, monkeypatch):
+    c, _ = client
+    monkeypatch.setenv("FAKE_LIMA_VERSION", "1.0.7")
+    wait_job(c, c.headers, create(c, "old1", mem=1).json()["id"])
+    state = json.loads((env["tmp"] / "lima.json").read_text())
+    assert state["old1"]["template"] == "template://ubuntu-lts"
+
+
+def test_update_vm(client, env, monkeypatch):
+    c, _ = client
+    wait_job(c, c.headers, create(c, "u1", mem=1).json()["id"])
+    monkeypatch.setenv("FAKE_REBOOT", "1")
+    j = wait_job(c, c.headers, c.post("/v1/vms/u1/update").json()["id"])
+    assert j["state"] == "done"
+    vm = c.get("/v1/vms").json()["vms"][0]
+    assert vm["needs_reboot"] is True and vm["last_update"]
+    # with reboot=true it restarts and clears the flag
+    wait_job(c, c.headers, c.post("/v1/vms/u1/update?reboot=true").json()["id"])
+    assert c.get("/v1/vms").json()["vms"][0]["needs_reboot"] is False
+    # stopped VMs can't be patched
+    wait_job(c, c.headers, c.post("/v1/vms/u1/stop").json()["id"])
+    assert c.post("/v1/vms/u1/update").status_code == 409
+
+
+def test_patch_schedule_all(client, env):
+    c, svc = client
+    for n in ("p1", "p2"):
+        wait_job(c, c.headers, create(c, n, mem=1).json()["id"])
+    at = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    r = c.post("/v1/schedules", json={"action": "update", "vm": "all", "when": {"type": "once", "at": at}})
+    assert r.status_code == 201, r.text
+    assert c.post("/v1/schedules", json={"action": "stop", "vm": "all",
+                                         "when": {"type": "once", "at": at}}).status_code == 422
+    tick(svc)
+    deadline = time.time() + 10
+    upd = env["tmp"] / "lima.json.updates"
+    while time.time() < deadline and (not upd.exists() or len(upd.read_text().split()) < 2):
+        time.sleep(0.05)
+    assert sorted(upd.read_text().split()) == ["p1", "p2"]
+
+
+def test_config_rejects_unknown_distro(env):
+    p = env["cfg_path"]
+    p.write_text(p.read_text().replace('distros = ["ubuntu"', 'distros = ["windows", "ubuntu"'))
+    with pytest.raises(ConfigError):
+        load_config(p)
+
+
+def test_host_token(tmp_path):
+    import hashlib
+
+    from homestack_agent.cli import main
+    from conftest import KEY
+
+    client_t, host_t = "hs_client", "hs_host"
+    h = lambda t: hashlib.sha256(t.encode()).hexdigest()
+    cfg_path = tmp_path / "h.toml"
+    assert main(["--config", str(cfg_path), "init", "--key", KEY,
+                 "--token-sha256", h(client_t), "--host-token-sha256", h(host_t)]) == 0
+    cfg = load_config(cfg_path)
+    assert cfg.check_token(client_t) and cfg.check_token(host_t) and not cfg.check_token("nope")
+    # without a host token, an empty string never matches
+    p2 = tmp_path / "n.toml"
+    assert main(["--config", str(p2), "init", "--key", KEY, "--token-sha256", h(client_t)]) == 0
+    assert not load_config(p2).check_token("")

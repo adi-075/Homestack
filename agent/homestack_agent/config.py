@@ -1,0 +1,125 @@
+"""Agent configuration, loaded from a TOML file owned by the vmhost user.
+
+The API can never change this file. Limits, the SSH key that gets installed in
+VMs, and the token hash all live here, so a stolen API token cannot raise
+limits or plant a different key.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .validation import valid_pubkey
+
+DEFAULT_CONFIG_PATH = Path(
+    os.environ.get("HOMESTACK_CONFIG", "~/.config/homestack/agent.toml")
+).expanduser()
+
+
+@dataclass(frozen=True)
+class Limits:
+    max_vms: int = 4
+    max_cpus: int = 4
+    max_memory_gib: float = 4.0
+    min_memory_gib: float = 0.5
+    max_disk_gib: int = 40
+    min_disk_gib: int = 5
+    # Total memory all running VMs may use together.
+    total_memory_gib: float = 5.0
+    # Total disk all VMs may claim together (disks are thin, this is the ceiling).
+    total_disk_gib: int = 120
+    # Refuse new VMs when the Mac's free space drops below this.
+    min_free_disk_gib: int = 15
+    # Desktop VMs need more room.
+    desktop_min_memory_gib: float = 2.0
+    desktop_min_disk_gib: int = 15
+
+
+@dataclass(frozen=True)
+class Config:
+    token_sha256: str
+    authorized_key: str
+    # Second token for the Homestack menu bar app running on the host Mac itself
+    # (kept in that Mac's Keychain). Empty = not set up.
+    host_token_sha256: str = ""
+    listen_host: str = "127.0.0.1"
+    listen_port: int = 7878
+    limactl: str = "limactl"
+    distros: tuple[str, ...] = ("ubuntu", "debian", "fedora", "almalinux", "centos", "arch", "opensuse")
+    vm_type: str = "vz"  # default engine
+    engines: tuple[str, ...] = ("vz", "qemu")  # engines people may pick
+    vm_user: str = "dev"
+    ssh_port_base: int = 60100
+    idle_stop_minutes: int = 30
+    idle_cpu_pct: float = 5.0  # below this smoothed CPU (and nobody logged in) counts as idle
+    pressure_stop: bool = True  # stop the least recently used idle VM when macOS is low on memory
+    block_lan: bool = True
+    state_dir: Path = field(default_factory=lambda: Path("~/.local/state/homestack").expanduser())
+    limits: Limits = field(default_factory=Limits)
+
+    def ssh_ports(self) -> list[int]:
+        """Fixed pool of SSH ports. The jump user may only reach these."""
+        return [self.ssh_port_base + i for i in range(self.limits.max_vms)]
+
+    def check_token(self, token: str) -> bool:
+        import hmac
+
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        ok = hmac.compare_digest(digest, self.token_sha256)
+        if self.host_token_sha256:
+            ok = hmac.compare_digest(digest, self.host_token_sha256) or ok
+        return ok
+
+
+class ConfigError(Exception):
+    pass
+
+
+def load_config(path: Path | None = None) -> Config:
+    path = path or DEFAULT_CONFIG_PATH
+    if not path.exists():
+        raise ConfigError(f"No config at {path}. Run `homestack-agent init` first.")
+    mode = path.stat().st_mode & 0o777
+    if mode & 0o077:
+        raise ConfigError(f"{path} is readable by other users (mode {oct(mode)}). Run: chmod 600 {path}")
+    raw = tomllib.loads(path.read_text())
+
+    limits = Limits(**raw.pop("limits", {}))
+    if "engines" in raw:
+        raw["engines"] = tuple(raw["engines"])
+    if "distros" in raw:
+        raw["distros"] = tuple(raw["distros"])
+    raw.pop("template", None)  # pre-0.4 setting, replaced by `distros`
+    if "state_dir" in raw:
+        raw["state_dir"] = Path(raw["state_dir"]).expanduser()
+    cfg = Config(limits=limits, **raw)
+
+    if not valid_pubkey(cfg.authorized_key):
+        raise ConfigError("authorized_key is not a valid SSH public key line.")
+    if cfg.host_token_sha256 and not re.fullmatch(r"[0-9a-f]{64}", cfg.host_token_sha256):
+        raise ConfigError("host_token_sha256 must be 64 hex characters.")
+    if cfg.listen_host not in ("127.0.0.1", "::1", "localhost"):
+        raise ConfigError(
+            "listen_host must be loopback. Homestack is reached through an SSH tunnel, "
+            "never directly over the network."
+        )
+    if cfg.vm_type not in ("vz", "qemu"):
+        raise ConfigError("vm_type must be 'vz' or 'qemu'.")
+    if not cfg.engines or any(e not in ("vz", "qemu") for e in cfg.engines) or cfg.vm_type not in cfg.engines:
+        raise ConfigError("engines must list 'vz' and/or 'qemu', including vm_type.")
+    from .distros import DISTROS
+
+    if not cfg.distros or any(d not in DISTROS for d in cfg.distros):
+        raise ConfigError(f"distros must be from: {', '.join(DISTROS)}")
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", cfg.vm_user):
+        raise ConfigError("vm_user must be a plain Linux user name.")
+    if not (1 <= cfg.limits.max_vms <= 32):
+        raise ConfigError("limits.max_vms must be between 1 and 32.")
+    if cfg.limits.min_disk_gib < 5:
+        raise ConfigError("limits.min_disk_gib must be at least 5 (smaller Ubuntu disks fail to boot).")
+    return cfg

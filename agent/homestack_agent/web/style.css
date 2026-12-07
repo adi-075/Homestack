@@ -1,0 +1,24 @@
+:root { color-scheme: light dark; --accent: #6e8bff; --muted: #8a8a8e; --line: #8884; }
+* { box-sizing: border-box; }
+body { font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 920px; margin: 32px auto; padding: 0 16px; }
+header { display: flex; align-items: baseline; gap: 12px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin-top: 32px; }
+.muted { color: var(--muted); }
+table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+th { font-weight: 500; color: var(--muted); font-size: 12px; }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 9px; background: #8882; }
+.pill.Running { background: #34c75933; color: #248a3d; }
+.pill.busy { background: #007aff33; color: #0060df; }
+.spark { font-family: ui-monospace, monospace; letter-spacing: -1px; color: var(--accent); }
+button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; cursor: pointer; }
+button.primary, form button { background: var(--accent); color: #fff; border: none; }
+button.link { border: none; color: var(--accent); padding: 0; margin-left: auto; }
+td.actions { text-align: right; white-space: nowrap; }
+td.actions button { margin-left: 4px; }
+input, select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); width: 100%; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: end; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+#login-form { display: flex; gap: 8px; max-width: 420px; }
+footer { margin-top: 48px; font-size: 12px; }

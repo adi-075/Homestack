@@ -1,0 +1,37 @@
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+app/.build/
+app/.swiftpm/
+app/build/
+*.xcodeproj/xcuserdata/
+build/
+
+# Secrets: never commit these
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
+id_rsa*
+id_ed25519*
+*_ed25519
+*_ed25519.pub
+known_hosts*
+homestack_known_hosts
+*.conf.local
+pairing.txt
+agent.toml
+*.token
+credentials*.json
+
+# Local files
+*.log
+*.zip
+/tmp/
+.idea/
+.vscode/

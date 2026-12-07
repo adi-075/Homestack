@@ -1,0 +1,19 @@
+name: ✨ Feature request
+description: An idea to make Homestack better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to happen?
+  - type: checkboxes
+    id: fit
+    attributes:
+      label: Homestack stays small and safe
+      options:
+        - label: This idea doesn't need extra servers, accounts or always-on background services.

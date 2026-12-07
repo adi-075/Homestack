@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Homestack</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Homestack</h1>
+    <span id="host" class="muted"></span>
+    <button id="logout" class="link" hidden>Forget token</button>
+  </header>
+
+  <section id="login" hidden>
+    <p>Paste your Homestack token. It stays in this browser tab only.</p>
+    <form id="login-form">
+      <input id="token" type="password" autocomplete="off" placeholder="hs_..." required>
+      <button>Unlock</button>
+    </form>
+  </section>
+
+  <main id="main" hidden>
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Status</th><th>Type</th><th>Size</th><th>CPU</th><th></th></tr>
+      </thead>
+      <tbody id="vms"></tbody>
+    </table>
+    <p id="empty" class="muted" hidden>No VMs yet. Create one below.</p>
+
+    <h2>New VM</h2>
+    <form id="create" class="grid">
+      <label>Name <input name="name" required pattern="[a-z][a-z0-9-]{0,31}" placeholder="web1"></label>
+      <label>Kind
+        <select name="kind"><option value="server">Server (SSH)</option><option value="desktop">Desktop (screen)</option></select>
+      </label>
+      <label>Engine <select name="engine" id="engine"></select></label>
+      <label>CPUs <input name="cpus" type="number" min="1" value="2" required></label>
+      <label>Memory (GB) <input name="memory_gib" type="number" min="0.5" step="0.5" value="2" required></label>
+      <label>Disk (GB) <input name="disk_gib" type="number" min="5" step="5" value="20" required></label>
+      <button>Create</button>
+    </form>
+    <p id="msg" class="muted"></p>
+  </main>
+
+  <footer class="muted">Homestack is reachable only through your SSH tunnel.</footer>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "homestack-agent"
+version = "0.5.0"
+description = "The host side of Homestack: a small, locked-down agent that creates and runs Linux VMs with Lima on macOS."
+keywords = ["homelab", "self-hosted", "macos", "virtualization", "lima", "qemu", "proxmox-alternative", "apple-silicon", "linux-vm"]
+authors = [{ name = "Aditya" }]
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.urls]
+Homepage = "https://github.com/adi-075/Homestack"
+Issues = "https://github.com/adi-075/Homestack/issues"
+
+[project.scripts]
+homestack-agent = "homestack_agent.cli:main"
+homestack = "homestack_agent.ctl:main"
+
+[tool.setuptools.packages.find]
+include = ["homestack_agent*"]
+
+[tool.setuptools.package-data]
+homestack_agent = ["bootstrap.sh", "update.sh", "web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,636 @@
+import AppKit
+import Combine
+import Foundation
+import Network
+import ServiceManagement
+import SwiftUI
+
+@MainActor
+final class AppState: ObservableObject {
+    // MARK: settings (non-secret; secrets live in the Keychain)
+    @AppStorage("mode") var modeRaw: String = ConnectionMode.home.rawValue
+    @AppStorage("paired") var paired: Bool = false
+    @AppStorage("lanHost") var lanHost: String = ""          // e.g. My-Mac.local
+    @AppStorage("miniHostKey") var miniHostKey: String = ""  // pinned from the pairing code
+    @AppStorage("wgServerPub") var wgServerPub: String = ""
+    @AppStorage("wgPort") var wgPort: Int = 51820
+    @AppStorage("wgEndpoint") var wgEndpoint: String = ""    // home IP or router name
+    @AppStorage("tailscaleHost") var tailscaleHost: String = ""
+    @AppStorage("customHost") var customHost: String = ""
+    @AppStorage("remotePort") var remotePort: Int = 7878
+    @AppStorage("localPort") var localPort: Int = 17878
+    @AppStorage("connectApp") var connectAppRaw: String = ConnectApp.terminal.rawValue
+
+    // MARK: live state
+    @Published var vms: [VM] = []
+    @Published var limits: Limits?
+    @Published var schedules: [Schedule] = []
+    @Published var pending: [String: Job] = [:]  // vm name -> running job
+    @Published var lastError: String?
+    @Published var agentVersion: String?
+    @Published var route: String = ""            // human text: "home network" / "WireGuard" ...
+    @Published var hasToken: Bool = Keychain.readToken() != nil
+
+    let tunnel = TunnelManager()
+
+    /// Running on the host Mac itself? Then the app shows the host menu and talks to the
+    /// agent directly on this Mac (no SSH, no pairing), using the host token from the Keychain.
+    let isHost = FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/dev.homestack.agent.plist")
+    @Published var hostReachable = false
+    @Published var hostInfo: HostInfo?
+
+    private var menuVisible = false
+    private var pollTask: Task<Void, Never>?
+    private var idleCloseTask: Task<Void, Never>?
+    private var tunnelWatch: AnyCancellable?
+    private var termSource: DispatchSourceSignal?
+    private let pathMonitor = NWPathMonitor()
+    private var lastPathSignature = ""
+
+    /// Close the SSH tunnel after this long with the menu closed (saves battery).
+    private let idleClose: UInt64 = 5 * 60
+
+    var mode: ConnectionMode {
+        get {
+            let m = ConnectionMode(rawValue: modeRaw) ?? .home
+            return m.isAvailable ? m : .home
+        }
+        set { modeRaw = newValue.rawValue }
+    }
+
+    var connectApp: ConnectApp {
+        get { ConnectApp(rawValue: connectAppRaw) ?? .terminal }
+        set { connectAppRaw = newValue.rawValue }
+    }
+
+    var isConfigured: Bool {
+        if isHost { return Keychain.readHostToken() != nil }
+        guard hasToken else { return false }
+        switch mode {
+        case .home: return TunnelManager.isSafeHost(lanHost)
+        case .wireguard: return TunnelManager.isSafeHost(lanHost) && WireGuardKeys.isValidKey(wgServerPub)
+        case .tailscale: return TunnelManager.isSafeHost(tailscaleHost)
+        case .custom: return TunnelManager.isSafeHost(customHost)
+        }
+    }
+
+    var isOnline: Bool { isHost ? hostReachable : tunnel.state == .up }
+    var runningMemory: Double { vms.filter(\.isRunning).reduce(0) { $0 + $1.memoryGib } }
+
+    private var client: APIClient? {
+        if isHost {
+            guard let token = Keychain.readHostToken() else { return nil }
+            return APIClient(localPort: remotePort, token: token)  // the agent itself, on this Mac
+        }
+        guard let token = Keychain.readToken() else { return nil }
+        return APIClient(localPort: localPort, token: token)
+    }
+
+    init() {
+        tunnelWatch = tunnel.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // On the host Mac the host menu should survive restarts: turn on "open at login"
+        // once. You can turn it off later; we never turn it back on.
+        if isHost && !UserDefaults.standard.bool(forKey: "hostLoginItemSet") {
+            try? SMAppService.mainApp.register()
+            UserDefaults.standard.set(true, forKey: "hostLoginItemSet")
+        }
+        // Wi-Fi changes, sleep/wake, hotspot... drop the old tunnel and pick a new route.
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let sig = "\(path.status)|" + path.availableInterfaces.map(\.name).joined(separator: ",")
+            Task { @MainActor in self?.networkChanged(signature: sig) }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "homestack.path"))
+        // Don't leave ssh processes behind when Homestack quits.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
+                                               object: nil, queue: .main) { _ in
+            ChildProcesses.shared.terminateAll()
+        }
+        // `pkill`, logout and updates send SIGTERM, which skips willTerminate. Clean up then too.
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler {
+            ChildProcesses.shared.terminateAll()
+            exit(0)
+        }
+        term.resume()
+        termSource = term
+    }
+
+    // MARK: menu lifecycle (work only while you're looking)
+
+    func menuOpened() {
+        menuVisible = true
+        idleCloseTask?.cancel()
+        if !isHost { ensureConnected() }
+        startPolling()
+    }
+
+    func menuClosed() {
+        menuVisible = false
+        scheduleIdleClose()
+    }
+
+    private func scheduleIdleClose() {
+        idleCloseTask?.cancel()
+        idleCloseTask = Task { [weak self, idleClose] in
+            try? await Task.sleep(nanoseconds: idleClose * 1_000_000_000)
+            guard let self, !Task.isCancelled, !self.menuVisible, self.pending.isEmpty else { return }
+            self.tunnel.stop()
+        }
+    }
+
+    private func networkChanged(signature: String) {
+        defer { lastPathSignature = signature }
+        guard !lastPathSignature.isEmpty, signature != lastPathSignature else { return }
+        guard tunnel.isActive || menuVisible else { return }
+        tunnel.stop()
+        if menuVisible || !pending.isEmpty { ensureConnected() }
+    }
+
+    // MARK: routing
+
+    /// Picks how to reach the host Mac right now. WireGuard mode goes direct when you're home.
+    func resolveJump() async -> SSHConfig.Jump? {
+        let key = miniHostKey.isEmpty ? nil : miniHostKey
+        switch mode {
+        case .home:
+            route = "home network"
+            return SSHConfig.Jump(hostName: lanHost, hostKey: key)
+        case .wireguard:
+            if await Reach.canConnect(host: lanHost, port: 22, timeout: 1.2) {
+                route = "home network"
+                return SSHConfig.Jump(hostName: lanHost, hostKey: key)
+            }
+            route = "WireGuard"
+            return SSHConfig.Jump(hostName: "10.66.0.1", hostKey: key)
+        case .tailscale:
+            route = "Tailscale"
+            return SSHConfig.Jump(hostName: tailscaleHost, hostKey: key)
+        case .custom:
+            route = customHost
+            return nil
+        }
+    }
+
+    /// Rewrites Homestack's own ssh_config for the current route. Returns the jump info used.
+    @discardableResult
+    func updateSSHConfig() async -> SSHConfig.Jump? {
+        let jump = await resolveJump()
+        SSHConfig.write(vms: vms, jump: jump, customHost: mode == .custom ? customHost : nil)
+        return jump
+    }
+
+    func ensureConnected() {
+        guard isConfigured else {
+            lastError = paired ? "Finish setup in Settings." : nil
+            return
+        }
+        guard !tunnel.isActive else { return }
+        Task {
+            await updateSSHConfig()
+            if mode == .custom {
+                tunnel.start(destination: customHost, configFile: nil, localPort: localPort, remotePort: remotePort)
+            } else {
+                tunnel.start(destination: SSHConfig.jumpAlias, configFile: SSHConfig.managedFile,
+                             localPort: localPort, remotePort: remotePort)
+            }
+        }
+    }
+
+    func disconnect() {
+        pollTask?.cancel()
+        tunnel.stop()
+        vms = []
+    }
+
+    /// Advanced/custom setups: paste a token made by `homestack-agent init`.
+    func saveToken(_ token: String) {
+        let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        Keychain.saveToken(t)
+        hasToken = true
+        tunnel.stop()
+    }
+
+    // MARK: polling
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                await self.refresh()
+                // Fast while jobs run, slow while the menu is open, stop otherwise.
+                if !self.pending.isEmpty {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                } else if self.menuVisible {
+                    try? await Task.sleep(nanoseconds: self.isOnline ? 10_000_000_000 : 1_000_000_000)
+                } else {
+                    self.scheduleIdleClose()
+                    return
+                }
+            }
+        }
+    }
+
+    func refresh() async {
+        guard let client, isHost || tunnel.isActive else {
+            if isHost { lastError = "Homestack isn't set up for this Mac's menu yet. Run: ./host/install.sh --repair" }
+            return
+        }
+        do {
+            if !isOnline {
+                let h = try await client.health()
+                agentVersion = h.version
+                if isHost { hostReachable = true } else { tunnel.markUp() }
+                limits = try await client.limits()
+            }
+            vms = try await client.vms()
+            schedules = try await client.schedules()
+            if isHost {
+                hostInfo = try await client.host()
+            } else {
+                await updateSSHConfig()
+            }
+            await updatePending(client)
+            lastError = nil
+        } catch let e as APIError {
+            lastError = e.message
+        } catch {
+            if isHost {
+                hostReachable = false
+                lastError = "The Homestack agent on this Mac isn't answering. Try Restart agent."
+                return
+            }
+            if case .failed(let msg) = tunnel.state {
+                lastError = hint(for: msg)
+            }
+            // While connecting, stay quiet.
+        }
+    }
+
+    /// Turns ssh errors into plain advice.
+    private func hint(for sshError: String) -> String {
+        let e = sshError.lowercased()
+        if e.contains("host key verification failed") || e.contains("remote host identification has changed") {
+            return "The host Mac's identity didn't match. If you reinstalled it, run the guided tour again."
+        }
+        if e.contains("permission denied") {
+            return "The host Mac refused your key. Run the guided tour again to re-pair."
+        }
+        if mode == .wireguard && (e.contains("timed out") || e.contains("no route") || e.contains("unreachable")) {
+            return "Can't reach home. Is WireGuard on (menu bar), and is your home address in Settings right?"
+        }
+        if e.contains("could not resolve") {
+            return "Can't find the host Mac by name. Check Settings."
+        }
+        return "Can't reach the host Mac (\(sshError)). Retrying…"
+    }
+
+    private func updatePending(_ client: APIClient) async {
+        for (name, job) in pending {
+            guard let j = try? await client.job(job.id) else { continue }
+            if j.isFinished {
+                pending[name] = nil
+                if j.state == "failed" { lastError = "\(j.action.capitalized) \(name) failed: \(j.error ?? "unknown error")" }
+                if j.action == "delete" && j.state == "done" { SSHConfig.forgetHostKey(alias: "hs-\(name)") }
+            } else {
+                pending[name] = j
+            }
+        }
+    }
+
+    private func run(_ vm: String, _ op: (APIClient) async throws -> Job) async {
+        guard let client else { return }
+        do {
+            let job = try await op(client)
+            pending[vm] = job
+            lastError = nil
+            startPolling()
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    // MARK: actions
+
+    func start(_ vm: VM) async { await run(vm.name) { try await $0.start(vm.name) } }
+
+    /// Install updates inside a VM. reboot: restart it afterwards if the update needs it.
+    func update(_ vm: VM, reboot: Bool) async { await run(vm.name) { try await $0.update(vm.name, reboot: reboot) } }
+
+    func updateAll(reboot: Bool) async {
+        guard let client else { return }
+        do {
+            for j in try await client.updateAll(reboot: reboot) { pending[j.vm] = j }
+            startPolling()
+        } catch { lastError = error.localizedDescription }
+    }
+
+    var distros: [DistroInfo] { limits?.distros ?? Distros.fallback }
+
+    func distro(for vm: VM) -> DistroInfo? { distros.first { $0.id == (vm.distro ?? "ubuntu") } }
+
+    /// The app and the host Mac should run the same Homestack version.
+    var versionMismatch: String? {
+        guard let agent = agentVersion,
+              let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              agent != app else { return nil }
+        let a = agent.split(separator: ".").compactMap { Int($0) }
+        let b = app.split(separator: ".").compactMap { Int($0) }
+        if a.lexicographicallyPrecedes(b) {
+            return "Host Mac is on v\(agent), this app is v\(app). On the host Mac run: ./host/install.sh --update"
+        }
+        return "This app (v\(app)) is older than the host Mac (v\(agent)). Run ./update.sh on this Mac."
+    }
+    func stop(_ vm: VM) async {
+        closeDesktop(vm.name)
+        await run(vm.name) { try await $0.stop(vm.name) }
+    }
+
+    func delete(_ vm: VM) async {
+        let alert = NSAlert()
+        alert.messageText = "Delete \(vm.name)?"
+        alert.informativeText = "The VM and its disk are removed for good. This can't be undone."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        closeDesktop(vm.name)
+        await run(vm.name) { try await $0.delete(vm.name) }
+    }
+
+    func toggleKeepAwake(_ vm: VM) async {
+        guard let client else { return }
+        do {
+            try await client.setKeepAwake(vm.name, !(vm.keepAwake ?? false))
+            await refresh()
+        } catch { lastError = error.localizedDescription }
+    }
+
+    func create(_ req: CreateVMRequest) async throws {
+        guard let client else { throw APIError(message: "Not connected.") }
+        let job = try await client.createVM(req)
+        pending[req.name] = job
+        startPolling()
+    }
+
+    func addSchedule(_ req: ScheduleRequest) async throws {
+        guard let client else { throw APIError(message: "Not connected.") }
+        _ = try await client.addSchedule(req)
+        schedules = try await client.schedules()
+    }
+
+    func deleteSchedule(_ s: Schedule) async {
+        guard let client else { return }
+        do {
+            try await client.deleteSchedule(s.id)
+            schedules = try await client.schedules()
+        } catch { lastError = error.localizedDescription }
+    }
+
+    func connect(to vm: VM, with app: ConnectApp? = nil) {
+        Task {
+            await updateSSHConfig()  // so ProxyJump uses home Wi-Fi or WireGuard correctly
+            let chosen = app ?? connectApp
+            if chosen == .vscode && !SSHConfig.includeInstalled {
+                lastError = "VS Code reads ~/.ssh/config. Turn on \"ssh hs-<name> everywhere\" in Settings first."
+                return
+            }
+            Connect.open(vm, with: chosen, useOwnConfig: mode != .custom)
+        }
+    }
+
+    // MARK: desktop VMs (macOS Screen Sharing through SSH)
+
+    private var desktopTunnels: [String: Process] = [:]
+
+    /// Opens a desktop VM in Screen Sharing. The VNC server only listens inside the VM;
+    /// we reach it with an SSH port forward through the same jump host.
+    func openDesktop(_ vm: VM) async {
+        guard let client else { return }
+        do {
+            let info = try await client.desktop(vm.name)
+            await updateSSHConfig()
+            let localPort = 15900 + max(0, vm.sshPort - 60100) % 100
+            if desktopTunnels[vm.name]?.isRunning != true {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+                var args: [String] = []
+                if mode != .custom { args += ["-F", SSHConfig.managedFile.path] }
+                args += ["-N", "-T", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
+                         "-o", "ServerAliveInterval=20",
+                         "-L", "127.0.0.1:\(localPort):127.0.0.1:\(info.vncPort)", "--", vm.hostAlias]
+                p.arguments = args
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                try p.run()
+                ChildProcesses.shared.add(p)
+                desktopTunnels[vm.name] = p
+            }
+            var ready = false
+            for _ in 0..<30 {
+                if await Reach.canConnect(host: "127.0.0.1", port: UInt16(localPort), timeout: 0.5) { ready = true; break }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            guard ready else {
+                closeDesktop(vm.name)
+                lastError = "Couldn't reach \(vm.name)'s screen. If it was just created, the desktop may still be installing."
+                return
+            }
+            // Password is letters and digits only (checked on the host Mac).
+            if let url = URL(string: "vnc://:\(info.vncPassword)@127.0.0.1:\(localPort)") {
+                NSWorkspace.shared.open(url)
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func closeDesktop(_ name: String) {
+        desktopTunnels[name]?.terminate()
+        desktopTunnels[name] = nil
+    }
+
+    func closeAllDesktops() {
+        desktopTunnels.values.forEach { $0.terminate() }
+        desktopTunnels = [:]
+    }
+
+    /// Opens the tiny web dashboard through the tunnel. The token rides in the URL fragment,
+    /// which browsers never send to the server; the page removes it right away.
+    func openDashboard() {
+        guard isOnline, let token = Keychain.readToken(),
+              let url = URL(string: "http://127.0.0.1:\(localPort)/#token=\(token)") else {
+            lastError = "Connect first (open the menu), then try again."
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    // MARK: guided tour helpers
+
+    struct Prepared {
+        let sshPublicKey: String
+        let tokenHash: String
+        let wgPublicKey: String?
+    }
+
+    /// Makes the client Mac's keys and token (once). Nothing secret leaves this Mac.
+    func prepareCredentials(for mode: ConnectionMode) throws -> Prepared {
+        let pub = try Credentials.ensureSSHKey()
+        let token = Credentials.ensureToken()
+        hasToken = true
+        let wg = mode == .wireguard ? WireGuardKeys.ensureKeyPair() : nil
+        return Prepared(sshPublicKey: pub, tokenHash: Credentials.sha256Hex(token), wgPublicKey: wg)
+    }
+
+    func applyPairing(_ info: PairingInfo, mode: ConnectionMode) {
+        tunnel.stop()
+        self.mode = mode
+        lanHost = info.lan
+        miniHostKey = info.hostkey
+        if let wg = info.wg {
+            wgServerPub = wg.pub
+            wgPort = wg.port
+        }
+        limits = nil
+        agentVersion = nil
+    }
+
+    enum CheckState: Equatable { case waiting, running, ok, failed(String) }
+
+    /// Tour step: can we reach the host Mac, log in as the jump user, and talk to the agent?
+    func runChecks(update: @escaping (Int, CheckState) -> Void) async {
+        for i in 0..<3 { update(i, .waiting) }
+        tunnel.stop()
+
+        update(0, .running)
+        guard let jump = await resolveJump() else { update(0, .failed("Custom mode: check your host in Settings.")); return }
+        if await Reach.canConnect(host: jump.hostName, port: 22, timeout: 4) {
+            update(0, .ok)
+        } else {
+            let fix: String
+            switch mode {
+            case .home: fix = "Are you on the same Wi-Fi as the host Mac, with Remote Login on?"
+            case .wireguard: fix = "Away from home? Turn on the Homestack tunnel in the WireGuard app, and check the router port forward."
+            case .tailscale: fix = "Is Tailscale running on both Macs, and is the name right?"
+            case .custom: fix = "Check your host in Settings."
+            }
+            update(0, .failed(fix))
+            return
+        }
+
+        update(1, .running)
+        ensureConnected()
+        var waited = 0
+        while !tunnel.isActive && waited < 20 { try? await Task.sleep(nanoseconds: 100_000_000); waited += 1 }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        if case .failed(let msg) = tunnel.state {
+            update(1, .failed(hint(for: msg)))
+            return
+        }
+        update(1, .ok)
+
+        update(2, .running)
+        for _ in 0..<10 {
+            if let client, let h = try? await client.health() {
+                agentVersion = h.version
+                tunnel.markUp()
+                limits = try? await client.limits()
+                if limits == nil {
+                    update(2, .failed("The agent didn't accept the token. Run the tour again from the start."))
+                    return
+                }
+                paired = true
+                update(2, .ok)
+                await refresh()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
+        update(2, .failed("The agent isn't answering. On the host Mac run: sudo launchctl kickstart -k system/dev.homestack.agent"))
+    }
+
+    // MARK: host-only actions (menu on the host Mac)
+
+    func stopAll() async {
+        for vm in vms where vm.isRunning { await stop(vm) }
+    }
+
+    /// Restarts the agent service. macOS asks for an admin password.
+    func restartAgent() {
+        let script = "do shell script \"launchctl kickstart -k system/dev.homestack.agent\" with administrator privileges"
+        var err: NSDictionary?
+        NSAppleScript(source: script)?.executeAndReturnError(&err)
+        if let err { lastError = "Couldn't restart the agent: \(err[NSAppleScript.errorMessage] ?? "cancelled")" }
+        hostReachable = false
+        startPolling()
+    }
+
+    /// Opens Terminal with ./host/install.sh --check (or --repair / --update).
+    func runHostScript(_ flag: String) {
+        guard ["--check", "--repair", "--update"].contains(flag) else { return }
+        guard let repo = UserDefaults.standard.string(forKey: "repoPath"),
+              FileManager.default.fileExists(atPath: repo + "/host/install.sh") else {
+            lastError = "Can't find the Homestack folder. In Terminal: cd to it and run ./host/install.sh \(flag)"
+            return
+        }
+        let script = AppFiles.file("host\(flag).command")
+        let text = "#!/bin/sh\ncd '\(repo)' && ./host/install.sh \(flag)\n"
+        do {
+            try text.write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            NSWorkspace.shared.open(script)
+        } catch { lastError = error.localizedDescription }
+    }
+
+    // MARK: clean removal
+
+    /// Deletes everything Homestack put on this Mac, then quits. (The host Mac side is
+    /// removed with host/uninstall-host.sh.)
+    func removeFromThisMac() {
+        let alert = NSAlert()
+        alert.messageText = "Remove Homestack from this Mac?"
+        alert.informativeText = "This deletes Homestack's folder (keys and settings), its 2 Keychain items, "
+            + "the optional line in ~/.ssh/config, and its settings, then quits. Your VMs on the host Mac are not "
+            + "touched. Afterwards, drag Homestack.app to the Trash, and remove the Homestack tunnel in WireGuard "
+            + "if you added one."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        ChildProcesses.shared.terminateAll()
+        try? SMAppService.mainApp.unregister()
+        SSHConfig.removeInclude()
+        Keychain.delete(Keychain.tokenAccount)
+        Keychain.delete(Keychain.wireGuardAccount)
+        try? FileManager.default.removeItem(at: AppFiles.dir)
+        // Files from Homestack 0.1-0.2, if any.
+        let ssh = SSHConfig.sshDir
+        for f in ["homestack_config", "homestack_known_hosts", "homestack_ed25519", "homestack_ed25519.pub",
+                  "config.homestack-backup"] {
+            try? FileManager.default.removeItem(at: ssh.appendingPathComponent(f))
+        }
+        if let id = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: id)
+        }
+        NSApp.terminate(nil)
+    }
+
+    // MARK: launch at login (needs the bundled .app)
+
+    var launchAtLogin: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set {
+            do {
+                if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                objectWillChange.send()
+            } catch {
+                lastError = "Launch at login needs the bundled app (scripts/bundle.sh): \(error.localizedDescription)"
+            }
+        }
+    }
+}

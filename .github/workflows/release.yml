@@ -1,0 +1,33 @@
+name: Release
+
+# Push a tag like v0.5.0 to publish a release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app (checks that it compiles)
+        run: swift build -c release
+        working-directory: app
+      - name: Package source
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          git archive --format=zip --prefix="Homestack-$V/" -o "Homestack-$V-source.zip" HEAD
+          shasum -a 256 "Homestack-$V-source.zip" > SHA256SUMS.txt
+      # Signed, notarized Homestack.app downloads need an Apple Developer ID.
+      # When one is set up, add signing + notarization here and attach Homestack.zip.
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          NOTES="$(awk -v v="$V" '$0 ~ "^## \\[" v "\\]" {p=1; next} /^## \[/ {p=0} p' CHANGELOG.md)"
+          gh release create "$GITHUB_REF_NAME" "Homestack-$V-source.zip" SHA256SUMS.txt \
+            --title "Homestack $V" --notes "$NOTES" --prerelease

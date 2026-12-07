@@ -1,0 +1,137 @@
+import AppKit
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.openWindow) private var openWindow
+    @LocalState private var tokenField = ""
+    @LocalState private var includeInstalled = SSHConfig.includeInstalled
+    @LocalState private var message: String?
+
+    var body: some View {
+        Form {
+            Section {
+                if Features.remoteAccess {
+                    Picker("Connect", selection: Binding(get: { state.mode }, set: { state.mode = $0; state.disconnect() })) {
+                        ForEach(ConnectionMode.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                    }
+                    Text(state.mode.detail).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    LabeledContent("Connect") { Label("Home Wi-Fi", systemImage: "house") }
+                    Text("Reaching your host Mac from anywhere (WireGuard, Tailscale) is coming soon.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                switch state.mode {
+                case .home:
+                    TextField("Host Mac name", text: $state.lanHost, prompt: Text("My-Mac.local"))
+                case .wireguard:
+                    TextField("Host Mac name at home", text: $state.lanHost, prompt: Text("My-Mac.local"))
+                    TextField("Home address", text: $state.wgEndpoint, prompt: Text("Your home IP or router name"))
+                    if !state.wgEndpoint.isEmpty && !WireGuardKeys.isValidEndpoint(state.wgEndpoint) {
+                        Text("Use an IP address or a name like myhome.example.net (no port).")
+                            .font(.caption).foregroundStyle(.red)
+                    }
+                    HStack {
+                        Text("If your home address changes, update it here and save a new tunnel file.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Save tunnel file") {
+                            do {
+                                try WireGuardKeys.export(serverPub: state.wgServerPub, endpoint: state.wgEndpoint,
+                                                         port: state.wgPort)
+                                message = "Shown in Finder. Import it in WireGuard, then it's safe to delete."
+                            } catch { message = error.localizedDescription }
+                        }
+                        .disabled(!WireGuardKeys.isValidEndpoint(state.wgEndpoint) || state.wgServerPub.isEmpty)
+                    }
+                case .tailscale:
+                    TextField("Host Mac's Tailscale name", text: $state.tailscaleHost, prompt: Text("my-mac"))
+                case .custom:
+                    TextField("Host from your ~/.ssh/config", text: $state.customHost, prompt: Text("homestack-jump"))
+                }
+            } header: { Text("Host Mac") }
+
+            Section {
+                Picker("Open VMs in", selection: Binding(get: { state.connectApp }, set: { state.connectApp = $0 })) {
+                    ForEach(ConnectApp.allCases) { Text($0.label).tag($0) }
+                }
+                HStack {
+                    Text(includeInstalled
+                         ? "ssh hs-<name> works everywhere, and VS Code can open VMs."
+                         : "Optional: one line in ~/.ssh/config so ssh hs-<name> and VS Code work everywhere.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    if includeInstalled {
+                        Button("Remove the line") {
+                            SSHConfig.removeInclude()
+                            includeInstalled = SSHConfig.includeInstalled
+                            message = "Removed. Your ~/.ssh/config is back to how it was."
+                        }
+                    } else {
+                        Button("Add the line") {
+                            do {
+                                try SSHConfig.installInclude()
+                                includeInstalled = true
+                                message = "Added one line. A backup of your old config is in Homestack's folder."
+                            } catch {
+                                message = "Couldn't edit ~/.ssh/config: \(error.localizedDescription)"
+                            }
+                        }
+                    }
+                }
+                Toggle("Check for updates automatically", isOn: .constant(UpdateChecker.isEnabled))
+                    .disabled(!UpdateChecker.isEnabled)
+                Text(UpdateChecker.isEnabled ? "Checks GitHub once a day while the menu is open."
+                     : "Coming soon. For now, run ./update.sh on each Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Open Homestack at login", isOn: Binding(
+                    get: { state.launchAtLogin }, set: { state.launchAtLogin = $0 }))
+            } header: { Text("General") }
+
+            Section {
+                DisclosureGroup("Advanced") {
+                    SecureField("Paste a token from homestack-agent init", text: $tokenField)
+                    HStack {
+                        Text(state.hasToken ? "A token is saved in your Keychain." : "No token saved yet.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Save token") {
+                            state.saveToken(tokenField)
+                            tokenField = ""
+                            message = "Token saved to Keychain."
+                        }
+                        .disabled(tokenField.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    TextField("Agent port on the host Mac", value: $state.remotePort, format: .number.grouping(.never))
+                    TextField("Local tunnel port", value: $state.localPort, format: .number.grouping(.never))
+                }
+            }
+
+            if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+
+            Section {
+                HStack {
+                    Text("Homestack keeps everything in one folder, two Keychain items and one settings file.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Show folder") { NSWorkspace.shared.open(AppFiles.dir) }
+                }
+                Button("Remove Homestack from this Mac…", role: .destructive) { state.removeFromThisMac() }
+            } header: { Text("Your Mac") }
+
+            HStack {
+                Button("Run the guided tour again") {
+                    openWindow(id: "tour")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                Spacer()
+                Button("Reconnect") { state.disconnect(); state.ensureConnected() }
+                    .disabled(!state.isConfigured)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 480)
+        .padding(.bottom, 8)
+    }
+}

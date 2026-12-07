@@ -1,0 +1,115 @@
+import Foundation
+
+struct APIError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+/// Talks to the agent through the local end of the SSH tunnel (127.0.0.1 only).
+struct APIClient: Sendable {
+    let base: URL
+    let token: String
+    private let session: URLSession
+
+    init(localPort: Int, token: String) {
+        self.base = URL(string: "http://127.0.0.1:\(localPort)/v1")!
+        self.token = token
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 15
+        cfg.httpCookieStorage = nil
+        cfg.urlCache = nil
+        cfg.connectionProxyDictionary = [:]  // never send the token through a system proxy
+        self.session = URLSession(configuration: cfg)
+    }
+
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return d
+    }()
+
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        return e
+    }()
+
+    private func send<T: Decodable>(_ method: String, _ path: String, body: Data? = nil) async throws -> T {
+        // Plain string join so query strings like ?reboot=true survive.
+        guard let url = URL(string: base.absoluteString + "/" + path) else { throw APIError(message: "Bad request.") }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, resp) = try await session.data(for: req)
+        guard let http = resp as? HTTPURLResponse else { throw APIError(message: "No response from agent.") }
+        guard (200..<300).contains(http.statusCode) else { throw APIError(message: Self.errorMessage(data, http.statusCode)) }
+        return try Self.decoder.decode(T.self, from: data)
+    }
+
+    private func send<T: Decodable, B: Encodable>(_ method: String, _ path: String, json: B) async throws -> T {
+        try await send(method, path, body: try Self.encoder.encode(json))
+    }
+
+    /// FastAPI errors are either {"detail": "text"} or {"detail": [{"msg": ...}, ...]}.
+    private static func errorMessage(_ data: Data, _ code: Int) -> String {
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let s = obj["detail"] as? String { return s }
+            if let list = obj["detail"] as? [[String: Any]] {
+                return list.compactMap { item -> String? in
+                    guard let msg = item["msg"] as? String else { return nil }
+                    let field = (item["loc"] as? [Any])?.last.map { "\($0): " } ?? ""
+                    return field + msg
+                }.joined(separator: "\n")
+            }
+        }
+        switch code {
+        case 401: return "The agent rejected the token. Check Settings."
+        case 429: return "Too many requests. Wait a minute and try again."
+        default: return "Agent error (HTTP \(code))."
+        }
+    }
+
+    // MARK: endpoints
+
+    struct Health: Codable { let ok: Bool; let version: String }
+
+    func health() async throws -> Health { try await send("GET", "health") }
+    func limits() async throws -> Limits { try await send("GET", "limits") }
+    func host() async throws -> HostInfo { try await send("GET", "host") }
+    func vms() async throws -> [VM] { (try await send("GET", "vms") as VMList).vms }
+    func jobs() async throws -> [Job] { (try await send("GET", "jobs") as JobList).jobs }
+    func job(_ id: String) async throws -> Job { try await send("GET", "jobs/\(id)") }
+
+    func createVM(_ r: CreateVMRequest) async throws -> Job { try await send("POST", "vms", json: r) }
+    func start(_ name: String) async throws -> Job { try await send("POST", "vms/\(name)/start") }
+    func stop(_ name: String) async throws -> Job { try await send("POST", "vms/\(name)/stop") }
+    func delete(_ name: String) async throws -> Job { try await send("DELETE", "vms/\(name)") }
+
+    func update(_ name: String, reboot: Bool) async throws -> Job {
+        try await send("POST", "vms/\(name)/update" + (reboot ? "?reboot=true" : ""))
+    }
+
+    struct JobsWrapper: Codable { let jobs: [Job] }
+    func updateAll(reboot: Bool) async throws -> [Job] {
+        (try await send("POST", "update-all" + (reboot ? "?reboot=true" : "")) as JobsWrapper).jobs
+    }
+
+    func desktop(_ name: String) async throws -> DesktopInfo { try await send("GET", "vms/\(name)/desktop") }
+
+    func setKeepAwake(_ name: String, _ keep: Bool) async throws {
+        struct OK: Codable { let ok: Bool }
+        let _: OK = try await send("PUT", "vms/\(name)/keep-awake", json: KeepAwakeRequest(keepAwake: keep))
+    }
+
+    func schedules() async throws -> [Schedule] { (try await send("GET", "schedules") as ScheduleList).schedules }
+    func addSchedule(_ r: ScheduleRequest) async throws -> Schedule { try await send("POST", "schedules", json: r) }
+    func deleteSchedule(_ id: String) async throws {
+        struct OK: Codable { let ok: Bool }
+        let _: OK = try await send("DELETE", "schedules/\(id)")
+    }
+}

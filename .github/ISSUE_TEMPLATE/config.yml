@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions and ideas
+    url: https://github.com/adi-075/Homestack/discussions
+    about: Ask questions and share your setup in Discussions.
+  - name: 🔒 Report a security problem
+    url: https://github.com/adi-075/Homestack/security/advisories/new
+    about: Please report security problems privately.
+  - name: 🛠️ Troubleshooting guide
+    url: https://github.com/adi-075/Homestack/blob/main/docs/TROUBLESHOOTING.md
+    about: Fixes for the most common problems.
