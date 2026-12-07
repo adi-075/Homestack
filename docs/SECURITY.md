@@ -1,8 +1,9 @@
 # Security model
 
-> **Note:** Homestack 0.5 works on your **home network only**. The WireGuard and Tailscale modes described below
-> are built but switched off until they're tested. They're coming soon. Until then, nothing about your host Mac is
-> reachable from the internet.
+> **Two setups.** Most people run VMs **on the Mac they use**: then there's no network path at all, the menu talks
+> to the agent on `127.0.0.1`, and the jump user, pairing and host-key rows below don't apply. With a **separate host
+> Mac**, everything goes over SSH on your home network. Remote access (WireGuard / Tailscale) is built but switched
+> off until it's tested, so nothing is reachable from the internet.
 
 Homestack's goal: **if a VM goes bad, you delete the VM. Your Mac stays safe.**
 
@@ -10,6 +11,8 @@ Nothing is perfectly secure, so Homestack stacks several small walls. An attacke
 has to get through all of them, not just one.
 
 ## The layers
+
+The diagram shows the two-Mac setup. On one Mac, the left and right boxes are the same machine and the SSH hop disappears.
 
 ```mermaid
 flowchart LR
@@ -30,7 +33,7 @@ flowchart LR
 
 | Layer | What it stops |
 |---|---|
-| **Secrets born on the client Mac** | The guided tour makes the SSH key, the API token and the WireGuard key on your client Mac. The host Mac only ever gets public keys and a SHA-256 hash of the token. The pairing code coming back has no secrets either. |
+| **Secrets born where you work** | The guided tour makes the SSH key, the API token and the WireGuard key on the Mac you use. A separate host Mac only ever gets public keys and a SHA-256 hash of the token. The pairing code coming back has no secrets either. |
 | **Pinned host key** | The pairing code carries the host Mac's SSH host key. The app pins it, so nobody can pretend to be your host Mac, even on the first connection. |
 | **Reaching home** | *Home mode*: nothing is exposed to the internet. *WireGuard mode*: one UDP port; WireGuard doesn't answer anything that isn't signed with your key, so scanners see nothing. The tunnel only reaches the host Mac itself (no routing into your LAN). *Tailscale mode*: optional, for networks where port forwarding isn't possible. |
 | **Jump user `hsjump`** | Can't run commands, no password, no TTY. The rules live on its key line (`restrict`, `permitopen` only to the agent and the VM SSH ports, no reverse tunnels, forced `false` command), so no sshd config file is needed. Its `authorized_keys` is owned by root. |
@@ -53,8 +56,8 @@ flowchart LR
 
 Someone with your token **and** your SSH key **and** a way onto your network could manage your VMs within your
 limits: create, stop, delete, snapshot, export them, and run commands *inside* them. They still can't run commands
-on the host Mac, read your Mac's files, change limits, or add their own SSH key to the host. Re-run the guided tour to rotate
-everything, or rotate just the token on the host Mac:
+on the Mac itself, read your files, change limits, or add their own SSH key to it. Re-run the guided tour to rotate
+everything, or rotate just the token on the Mac that runs your VMs:
 
 ```bash
 sudo -u vmhost -H /Users/vmhost/homestack/venv/bin/homestack-agent rotate-token
@@ -64,15 +67,15 @@ sudo launchctl kickstart -k system/dev.homestack.agent
 ## Known limits (honest list)
 
 - **LAN blocking lives inside the VM** (`nftables`). Root inside a compromised VM can turn it off.
-  For a hard wall, also isolate the host Mac on your router (guest network or VLAN).
+  For a hard wall with a dedicated host Mac, also isolate it on your router (guest network or VLAN).
 - **VMs can reach the internet.** That's on purpose (apt, git, Docker).
 - **Inside a VM, the login user has passwordless sudo.** Treat VMs as disposable.
 - **AI tools can do whatever the tools allow.** An assistant with the Homestack MCP server can run commands in
   your VMs and delete them. Keep your MCP app's approval prompts on for destructive tools.
 - **Exports contain the whole VM disk.** Anything inside a VM (keys, `.env` files, data) goes with the file.
-- **The WireGuard server on the host Mac runs as root** (that's how macOS network
-  interfaces work). It's small, widely audited, and only accepts your client Mac's key.
-- **The Homestack SSH key on your client Mac has no passphrase** so the app can connect on its
+- **The WireGuard server (two-Mac setups, not yet released) runs as root** (that's how macOS network
+  interfaces work). It's small, widely audited, and only accepts your own key.
+- **The Homestack SSH key has no passphrase** so the app can connect on its
   own. It lives in `~/Library/Application Support/Homestack` (mode 600) and FileVault protects
   it at rest. For more, use a Secure Enclave key (Secretive) with custom mode.
 

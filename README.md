@@ -40,7 +40,7 @@ Homestack is **early software (v0.6.0, alpha)** made by one developer. Here's ex
 
 | | |
 |---|---|
-| ✅ **Tested on real hardware** | An 8 GB M1 Mac as host and a second Mac as client, current macOS, home Wi-Fi, Ubuntu server VMs on Apple Virtualization (v0.5) |
+| ✅ **Tested on real hardware** | Two-Mac setup (an 8 GB M1 Mac as host), current macOS, home Wi-Fi, Ubuntu server VMs on Apple Virtualization (v0.5) |
 | 🧪 **New in 0.6, covered by automated tests, not yet tried on real hardware** | Same-Mac setup, snapshots and rollback, clones, .hsvm export/import, shared network, port forwarding, the resource monitor, the MCP server |
 | 🧪 **Built and unit-tested, not yet tried on real hardware** | Debian, Fedora, AlmaLinux, CentOS Stream, Arch and openSUSE VMs; desktop VMs; the QEMU engine; schedules |
 | 🔜 **Coming soon** | Reaching a host Mac from outside your home (WireGuard and Tailscale modes are built but switched off until they're tested); signed downloads; automatic updates |
@@ -136,7 +136,7 @@ everything goes through SSH as a locked-down jump user that can only open tunnel
 |---|---|
 | **Mac** | Apple silicon recommended (M1 or later), macOS 13 or later, 8 GB+ RAM, 40 GB+ free disk |
 | **Tools** | Apple Command Line Tools (`xcode-select --install`) and [Homebrew](https://brew.sh) (the installer offers to install it) |
-| **Optional second Mac** | Any Mac on the same home network. It hosts the VMs and should stay plugged in and awake. |
+| **Second Mac (optional, not needed)** | Any Mac on the same home network. It hosts the VMs and should stay plugged in and awake. |
 
 ## Install
 
@@ -175,16 +175,16 @@ $ homestack --help       # everything else
 ## Updating
 
 ```bash
-cd ~/Developer/Homestack && ./update.sh   # on each Mac you use; keeps your VMs, snapshots and settings
+cd ~/Developer/Homestack && ./update.sh   # keeps your VMs, snapshots and settings (with two Macs, run it on both)
 ```
 
 Something off? `./host/install.sh --repair` checks everything and fixes what it safely can.
 
 ## What Homestack puts on your Macs
 
-**The Mac that hosts VMs:** a hidden non-admin user `vmhost` (holds the agent and every VM, snapshot, export,
-setting and log) and one startup file at `/Library/LaunchDaemons/dev.homestack.agent.plist`. With a separate
-client Mac, there's also a hidden `hsjump` user that holds one key file. Nothing goes into `/opt`,
+**The Mac that runs your VMs** (usually the one you use): a hidden non-admin user `vmhost` (holds the agent and every VM, snapshot, export,
+setting and log) and one startup file at `/Library/LaunchDaemons/dev.homestack.agent.plist`. Only if you use a separate
+host Mac, there's also a hidden `hsjump` user that holds one key file. Nothing goes into `/opt`,
 `/usr/local` or `/etc`, and your own account is never touched.
 
 **The Mac you use:** the app, one folder (`~/Library/Application Support/Homestack`) and up to two Keychain items.

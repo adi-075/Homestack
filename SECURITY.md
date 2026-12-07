@@ -20,5 +20,5 @@ Please include what you found, how to reproduce it, and what an attacker could d
 
 ## How Homestack is protected
 
-The full security model (separate non-admin user, locked-down jump user, no open ports, secrets that never leave your client Mac)
+The full security model (separate non-admin user, locked-down jump user, no open ports, secrets that never leave the Mac you use)
 is in [docs/SECURITY.md](docs/SECURITY.md).

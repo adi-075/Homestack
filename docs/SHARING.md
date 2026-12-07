@@ -1,12 +1,12 @@
 # Sharing whole VMs (.hsvm files)
 
-Send a friend, a classmate or your other Mac a complete, working system: the OS, your packages, your config and
+Send a friend, a classmate or another Mac of yours a complete, working system: the OS, your packages, your config and
 your files. They import it and it runs.
 
 ## Export
 
 - **Menu:** a VM's **⋯** menu → **Export as .hsvm file…**, then pick where to save it.
-- **Command line:** `homestack export web1` (the file is kept on the host Mac; the newest 5 exports are kept).
+- **Command line:** `homestack export web1` (the file is kept in Homestack's own storage; the newest 5 exports are kept).
 - **AI tools:** the `export_vm` tool saves it to ~/Downloads.
 
 A running VM is stopped for a moment while its disk is copied (an instant APFS clone), then started again. The

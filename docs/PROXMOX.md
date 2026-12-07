@@ -1,11 +1,11 @@
 # Coming from Proxmox
 
-Homestack isn't a Proxmox clone. It's the same idea, sized for one host Mac, and it
+Homestack isn't a Proxmox clone. It's the same idea, sized for one Mac (the one you use, or a spare one), and it
 keeps macOS as macOS. Here's how your habits translate.
 
 | In Proxmox | In Homestack |
 |---|---|
-| Node | Your host Mac |
+| Node | Your Mac (or a spare Mac you use as a host) |
 | Create VM wizard | Menu bar → **New VM** (or `homestack create`) |
 | KVM / QEMU | **Apple Virtualization** (default, fastest) or **QEMU**, chosen per VM |
 | Console (noVNC) | Desktop VMs: **Screen Sharing**. Servers: Terminal or VS Code |
@@ -25,7 +25,7 @@ keeps macOS as macOS. Here's how your habits translate.
 - **macOS stays your OS.** No wiping, no dual boot. Your apps keep running next to your VMs.
 - **Nothing open to the network.** No web port on the LAN. Everything goes through SSH.
 - **VMs are contained.** They run as a separate non-admin user with no shared folders.
-- **Idle VMs go to sleep.** An 8 GB host Mac can't keep everything running, so Homestack
+- **Idle VMs go to sleep.** An 8 GB Mac can't keep everything running, so Homestack
   stops what nobody's using and starts it again in seconds when you need it.
 
 ## Good fits
