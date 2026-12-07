@@ -106,6 +106,65 @@ struct APIClient: Sendable {
         let _: OK = try await send("PUT", "vms/\(name)/keep-awake", json: KeepAwakeRequest(keepAwake: keep))
     }
 
+    // MARK: snapshots, clone, ports, export/import
+
+    struct LabelBody: Codable { let label: String }
+    struct NameBody: Codable { let name: String }
+
+    func snapshots(_ vm: String) async throws -> [Snapshot] {
+        (try await send("GET", "vms/\(vm)/snapshots") as SnapshotList).snapshots
+    }
+    func snapshot(_ vm: String, label: String) async throws -> Job {
+        try await send("POST", "vms/\(vm)/snapshots", json: LabelBody(label: label))
+    }
+    func restore(_ vm: String, snapshot id: String) async throws -> Job {
+        try await send("POST", "vms/\(vm)/snapshots/\(id)/restore")
+    }
+    func deleteSnapshot(_ vm: String, id: String) async throws {
+        struct OK: Codable { let ok: Bool }
+        let _: OK = try await send("DELETE", "vms/\(vm)/snapshots/\(id)")
+    }
+    func clone(_ vm: String, to newName: String) async throws -> Job {
+        try await send("POST", "vms/\(vm)/clone", json: NameBody(name: newName))
+    }
+    func ports(_ vm: String) async throws -> [PortInfo] { (try await send("GET", "vms/\(vm)/ports") as PortList).ports }
+    func export(_ vm: String) async throws -> Job { try await send("POST", "vms/\(vm)/export") }
+
+    /// Large files: no 15-second limit, streamed to and from disk.
+    private var bulk: URLSession {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 600
+        cfg.timeoutIntervalForResource = 6 * 3600
+        cfg.httpCookieStorage = nil
+        cfg.urlCache = nil
+        cfg.connectionProxyDictionary = [:]
+        return URLSession(configuration: cfg)
+    }
+
+    func download(export file: String, to dest: URL) async throws {
+        guard let url = URL(string: base.absoluteString + "/exports/" + file) else { throw APIError(message: "Bad file name.") }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (tmp, resp) = try await bulk.download(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError(message: "Download failed.")
+        }
+        try? FileManager.default.removeItem(at: dest)
+        try FileManager.default.moveItem(at: tmp, to: dest)
+    }
+
+    func importVM(file: URL, name: String) async throws -> Job {
+        guard let url = URL(string: base.absoluteString + "/imports?name=" + name) else { throw APIError(message: "Bad name.") }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let (data, resp) = try await bulk.upload(for: req, fromFile: file)
+        guard let http = resp as? HTTPURLResponse else { throw APIError(message: "No response from agent.") }
+        guard (200..<300).contains(http.statusCode) else { throw APIError(message: Self.errorMessage(data, http.statusCode)) }
+        return try Self.decoder.decode(Job.self, from: data)
+    }
+
     func schedules() async throws -> [Schedule] { (try await send("GET", "schedules") as ScheduleList).schedules }
     func addSchedule(_ r: ScheduleRequest) async throws -> Schedule { try await send("POST", "schedules", json: r) }
     func deleteSchedule(_ id: String) async throws {

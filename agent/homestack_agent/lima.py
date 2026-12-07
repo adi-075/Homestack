@@ -35,6 +35,7 @@ class VMInfo:
     ssh_port: int
     vm_type: str
     arch: str
+    dir: str = ""
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -111,6 +112,7 @@ class Lima:
                     ssh_port=int(d.get("sshLocalPort") or 0),
                     vm_type=d.get("vmType", ""),
                     arch=d.get("arch", ""),
+                    dir=d.get("dir", ""),
                 )
             )
         return vms
@@ -120,7 +122,7 @@ class Lima:
 
     # -- actions -----------------------------------------------------------
     def create(self, name: str, cpus: int, memory_gib: float, disk_gib: int, ssh_port: int,
-               engine: str | None = None, template: str = "ubuntu-lts") -> None:
+               engine: str | None = None, template: str = "ubuntu-lts", shared_network: bool = False) -> None:
         self._check_name(name)
         if not template.replace("-", "").isalnum():
             raise LimaError("bad template name")
@@ -140,6 +142,8 @@ class Lima:
                 f"--memory={float(memory_gib)}",
                 f"--disk={int(disk_gib)}",
                 f"--set=.ssh.localPort = {int(ssh_port)} | .ssh.loadDotSSHPubKeys = false",
+                # Optional private network shared by Homestack VMs (no root needed on the Mac).
+                *(["--network=lima:user-v2"] if shared_network else []),
                 self.template_ref(template),
             ]
         )
@@ -157,7 +161,8 @@ class Lima:
         self._check_name(name)
         self._run(["delete", "--force", name], timeout=180)
 
-    def bootstrap(self, name: str, desktop: bool = False, vnc_password: str = "") -> None:
+    def bootstrap(self, name: str, desktop: bool = False, vnc_password: str = "",
+                  shared_network: bool = False) -> None:
         """Create the login user, harden SSH, enable firewall and auto-updates (+ desktop)."""
         self._check_name(name)
         key = self.cfg.authorized_key.strip()
@@ -172,6 +177,7 @@ class Lima:
             .replace("@@BLOCK_LAN@@", "true" if self.cfg.block_lan else "false")
             .replace("@@DESKTOP@@", "true" if desktop else "false")
             .replace("@@VNC_PASSWORD@@", vnc_password if desktop else "")
+            .replace("@@SHARED_NET@@", "true" if shared_network else "false")
         )
         out = self._run(
             ["shell", "--workdir=/", name, "sudo", "bash", "-s"],
@@ -189,6 +195,68 @@ class Lima:
         if "homestack-update-ok" not in out:
             raise LimaError("update did not finish")
         return "homestack-reboot-needed" in out
+
+    def rekey(self, name: str) -> None:
+        """Replace the login user's SSH key (used after importing someone else's VM)."""
+        self._check_name(name)
+        key = self.cfg.authorized_key.strip()
+        if not valid_pubkey(key):
+            raise LimaError("authorized_key in config is invalid")
+        user = self.cfg.vm_user
+        script = (
+            "set -e\n"
+            f"id -u {user} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {user}\n"
+            f"install -d -m 700 -o {user} /home/{user}/.ssh\n"
+            f"printf '%s\\n' '{key}' > /home/{user}/.ssh/authorized_keys\n"
+            f"chown {user} /home/{user}/.ssh/authorized_keys && chmod 600 /home/{user}/.ssh/authorized_keys\n"
+            "echo homestack-rekey-ok\n"
+        )
+        out = self._run(["shell", "--workdir=/", name, "sudo", "bash", "-s"], stdin=script, timeout=120)
+        if "homestack-rekey-ok" not in out:
+            raise LimaError("couldn't install your SSH key in the imported VM")
+
+    def run_command(self, name: str, command: str, timeout: int = 600) -> dict:
+        """Run a shell command in the VM as the login user. Never raises on a non-zero exit."""
+        self._check_name(name)
+        if not command.strip() or len(command) > 20000 or "\x00" in command:
+            raise LimaError("command is empty or too long")
+        cmd = [self.cfg.limactl, "shell", "--workdir=/", name,
+               "sudo", "-u", self.cfg.vm_user, "-i", "bash", "-s"]
+        try:
+            proc = subprocess.run(cmd, input=command, capture_output=True, text=True,
+                                  timeout=timeout, check=False)
+        except subprocess.TimeoutExpired as e:
+            raise LimaError(f"command timed out after {timeout}s") from e
+        limit = 64 * 1024  # keep responses small; the tail matters most
+
+        def tail(t: str) -> str:
+            return t if len(t) <= limit else "[...cut...]\n" + t[-limit:]
+
+        return {"exit_code": proc.returncode, "stdout": tail(proc.stdout), "stderr": tail(proc.stderr)}
+
+    def listening_ports(self, name: str) -> list[dict]:
+        """TCP ports something is listening on inside the VM."""
+        self._check_name(name)
+        try:
+            out = self._run(["shell", "--workdir=/", name, "sh", "-c",
+                             "ss -ltnpH 2>/dev/null || ss -ltnH"], timeout=20)
+        except LimaError:
+            return []
+        ports: dict[int, dict] = {}
+        for line in out.splitlines():
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            addr = parts[3]
+            port_s = addr.rsplit(":", 1)[-1]
+            if not port_s.isdigit():
+                continue
+            port = int(port_s)
+            proc = ""
+            if "users:((" in line:
+                proc = line.split('users:(("', 1)[-1].split('"', 1)[0]
+            ports.setdefault(port, {"port": port, "address": addr.rsplit(":", 1)[0], "process": proc})
+        return sorted(ports.values(), key=lambda p: p["port"])
 
     def restart(self, name: str) -> None:
         self.stop(name)

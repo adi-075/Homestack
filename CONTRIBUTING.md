@@ -48,3 +48,16 @@ swift run          # runs the menu bar app
 ## Reporting security issues
 
 Please use GitHub's private "Report a vulnerability" button, not a public issue. See [SECURITY.md](SECURITY.md).
+
+## Licensing of contributions
+
+Homestack is dual-licensed: AGPL-3.0 for everyone, plus a commercial license (see [COMMERCIAL.md](COMMERCIAL.md)).
+So that this stays possible, by opening a pull request you agree that:
+
+1. your contribution is your own work (or you have the right to submit it), and
+2. it's licensed under the AGPL-3.0, **and** you give the maintainer a permanent, worldwide, royalty-free right
+   to also license it under other terms, including commercial ones.
+
+You keep the copyright to your work. If you can't agree to this (for example, your employer owns your code),
+please say so in the pull request before it's merged.
+

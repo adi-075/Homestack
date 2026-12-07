@@ -445,3 +445,215 @@ def test_host_token(tmp_path):
     p2 = tmp_path / "n.toml"
     assert main(["--config", str(p2), "init", "--key", KEY, "--token-sha256", h(client_t)]) == 0
     assert not load_config(p2).check_token("")
+
+
+# -- snapshots, clone, export/import, exec (0.6) --------------------------------------
+def _made(c, env, name="web1", **extra):
+    body = {"name": name, "cpus": 1, "memory_gib": 1, "disk_gib": 10, **extra}
+    r = c.post("/v1/vms", json=body)
+    assert r.status_code == 202, r.text
+    assert wait_job(c, None, r.json()["id"])["state"] == "done"
+
+
+def _disk(svc, name):
+    vm = svc.lima.get(name)
+    from pathlib import Path
+    return (Path(vm.dir) / "diffdisk").read_bytes()
+
+
+def _write_disk(svc, name, data: bytes):
+    from pathlib import Path
+    (Path(svc.lima.get(name).dir) / "diffdisk").write_bytes(data)
+
+
+def test_snapshot_and_restore(client, env):
+    c, svc = client
+    _made(c, env)
+    _write_disk(svc, "web1", b"good state")
+    j = c.post("/v1/vms/web1/snapshots", json={"label": "before deploy"}).json()
+    j = wait_job(c, None, j["id"])
+    assert j["state"] == "done" and j["result"]["label"] == "before deploy"
+    sid = j["result"]["id"]
+    _write_disk(svc, "web1", b"broken state")
+    assert svc.lima.get("web1").status == "Running"  # snapshot restarted it
+    j = wait_job(c, None, c.post(f"/v1/vms/web1/snapshots/{sid}/restore").json()["id"])
+    assert j["state"] == "done"
+    assert _disk(svc, "web1") == b"good state"
+    snaps = c.get("/v1/vms/web1/snapshots").json()["snapshots"]
+    # The broken state was saved automatically before restoring, so the restore can be undone.
+    auto = [s for s in snaps if s["auto"]]
+    assert len(auto) == 1 and "Before restoring" in auto[0]["label"]
+    assert c.get("/v1/vms").json()["vms"][0]["snapshots"] == 2
+
+
+def test_snapshot_retention_and_delete(client, env):
+    c, svc = client
+    object.__setattr__(svc.cfg.limits, "max_snapshots", 3)
+    _made(c, env)
+    ids = []
+    for i in range(5):
+        ids.append(wait_job(c, None, c.post("/v1/vms/web1/snapshots", json={"label": f"s{i}"}).json()["id"])["result"]["id"])
+    snaps = c.get("/v1/vms/web1/snapshots").json()["snapshots"]
+    assert [s["label"] for s in snaps] == ["s4", "s3", "s2"]
+    assert c.delete(f"/v1/vms/web1/snapshots/{ids[4]}").status_code == 200
+    assert c.delete("/v1/vms/web1/snapshots/../../etc").status_code in (400, 404)
+    assert c.post("/v1/vms/web1/snapshots/zzzzzzzz/restore").status_code == 400
+    # Deleting the VM removes its snapshots too.
+    wait_job(c, None, c.delete("/v1/vms/web1").json()["id"])
+    assert not (svc.cfg.state_dir / "snapshots" / "web1").exists()
+
+
+def test_clone(client, env):
+    c, svc = client
+    _made(c, env, shared_network=True)
+    _write_disk(svc, "web1", b"configured")
+    r = c.post("/v1/vms/web1/clone", json={"name": "web2"})
+    assert r.status_code == 202
+    assert wait_job(c, None, r.json()["id"])["state"] == "done"
+    vms = {v["name"]: v for v in c.get("/v1/vms").json()["vms"]}
+    assert vms["web2"]["ssh_port"] != vms["web1"]["ssh_port"]
+    assert vms["web2"]["network"] == "shared"
+    assert _disk(svc, "web2") == b"configured"
+    assert vms["web1"]["status"] == "Running"  # the source comes back up
+    assert c.post("/v1/vms/web1/clone", json={"name": "web2"}).status_code == 409
+    assert c.post("/v1/vms/web1/clone", json={"name": "Bad Name"}).status_code == 422
+
+
+def test_shared_network_flag(client, env):
+    c, svc = client
+    _made(c, env, shared_network=True)
+    created = [json.loads(l) for l in open(str(env["tmp"] / "lima.json.log")) if '"create"' in l][0]
+    assert "--network=lima:user-v2" in created
+    assert 'SHARED_NET="true"' in open(str(env["tmp"] / "lima.json.bootstrap")).read()
+
+
+def test_export_import_roundtrip(client, env, monkeypatch):
+    c, svc = client
+    monkeypatch.setattr("platform.machine", lambda: "arm64")  # act like an Apple silicon Mac
+    _made(c, env)
+    _write_disk(svc, "web1", b"my whole system")
+    j = wait_job(c, None, c.post("/v1/vms/web1/export").json()["id"])
+    assert j["state"] == "done", j
+    f = j["result"]["file"]
+    assert [e["file"] for e in c.get("/v1/exports").json()["exports"]] == [f]
+    blob = c.get(f"/v1/exports/{f}").content
+    assert c.get("/v1/exports/..%2Fstate.json").status_code in (400, 404)
+    r = c.post("/v1/imports?name=copy1", content=blob, headers={"content-type": "application/octet-stream"})
+    assert r.status_code == 202, r.text
+    j = wait_job(c, None, r.json()["id"])
+    assert j["state"] == "done", j
+    assert _disk(svc, "copy1") == b"my whole system"
+    assert "copy1" in open(str(env["tmp"] / "lima.json.rekey")).read()  # gets this host's key
+    assert not list((svc.cfg.state_dir / "imports").iterdir())  # upload cleaned up
+
+
+def _bad_package(tmp, members):
+    import io
+    import tarfile
+    p = tmp / "bad.hsvm"
+    with tarfile.open(p, "w:gz") as tf:
+        for name, kind, data in members:
+            ti = tarfile.TarInfo(name)
+            if kind == "sym":
+                ti.type, ti.linkname = tarfile.SYMTYPE, data
+                tf.addfile(ti)
+            else:
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+    return p.read_bytes()
+
+
+GOOD_META = json.dumps({"format": 1, "distro": "ubuntu", "kind": "server", "engine": "vz",
+                        "cpus": 1, "memory_gib": 1, "disk_gib": 10}).encode()
+
+
+@pytest.mark.parametrize("members,expect", [
+    ([("homestack.json", "f", GOOD_META), ("basedisk", "f", b"x"), ("../../evil", "f", b"x")], "unexpected"),
+    ([("homestack.json", "f", GOOD_META), ("basedisk", "f", b"x"), ("diffdisk", "sym", "/etc/passwd")], "unexpected"),
+    ([("homestack.json", "f", GOOD_META), ("basedisk", "f", b"x")], "missing"),
+    ([("homestack.json", "f", b'{"format": 99}'), ("basedisk", "f", b"x"), ("diffdisk", "f", b"x")], "newer"),
+    ([("homestack.json", "f", GOOD_META), ("basedisk", "f", b"x"),
+      ("diffdisk", "f", b"QFI\xfb" + b"\0" * 100)], "qcow2"),
+])
+def test_import_rejects_bad_files(client, env, members, expect):
+    c, svc = client
+    blob = _bad_package(env["tmp"], members)
+    r = c.post("/v1/imports?name=evil", content=blob)
+    assert r.status_code == 202
+    j = wait_job(c, None, r.json()["id"])
+    assert j["state"] == "failed" and expect in j["error"].lower(), j
+    assert svc.lima.get("evil") is None and not svc.store.vm_meta("evil")
+    assert not (env["tmp"] / "evil").exists()
+
+
+def test_import_limits(client, env):
+    c, svc = client
+    object.__setattr__(svc.cfg.limits, "max_import_gib", 0)
+    assert c.post("/v1/imports?name=x1", content=b"abc").status_code == 413
+    assert c.post("/v1/imports?name=Bad!", content=b"abc").status_code == 400
+
+
+def test_exec_with_checkpoint_and_ports(client, env):
+    c, svc = client
+    _made(c, env)
+    r = c.post("/v1/vms/web1/exec", json={"command": "echo hello; echo oops >&2; exit 3", "checkpoint": True})
+    j = wait_job(c, None, r.json()["id"])
+    assert j["state"] == "done"
+    assert j["result"]["stdout"].strip() == "hello" and j["result"]["exit_code"] == 3
+    assert "oops" in j["result"]["stderr"]
+    snaps = c.get("/v1/vms/web1/snapshots").json()["snapshots"]
+    assert snaps and snaps[0]["id"] == j["result"]["checkpoint"] and snaps[0]["label"].startswith("Checkpoint")
+    ports = c.get("/v1/vms/web1/ports").json()["ports"]
+    assert [p["port"] for p in ports] == [22, 8080] and ports[1]["process"] == "node"
+    wait_job(c, None, c.post("/v1/vms/web1/stop").json()["id"])
+    assert c.post("/v1/vms/web1/exec", json={"command": "true"}).status_code == 409
+
+
+def test_scheduled_snapshot(client, env):
+    c, svc = client
+    _made(c, env)
+    r = c.post("/v1/schedules", json={"action": "snapshot", "vm": "web1",
+                                      "when": {"type": "daily", "time": "03:00", "tz": "UTC"}})
+    assert r.status_code == 201
+    now = datetime(2026, 12, 7, 3, 1, tzinfo=timezone.utc)
+    assert tick(svc, now) == [r.json()["id"]]
+    time.sleep(0.5)
+    end = time.time() + 5
+    while time.time() < end and not c.get("/v1/vms/web1/snapshots").json()["snapshots"]:
+        time.sleep(0.05)
+    s = c.get("/v1/vms/web1/snapshots").json()["snapshots"]
+    assert s and s[0]["label"] == "Scheduled backup" and s[0]["auto"]
+
+
+def test_ctl_dev_commands(env, monkeypatch, capsys):
+    from homestack_agent import ctl
+
+    svc = Service(env["cfg"])
+    local = TestClient(create_app(svc, local=True))
+
+    def fake_call(method, path, body=None, sock=None):
+        r = local.request(method, "/v1" + path, json=body)
+        if r.status_code >= 400:
+            raise ctl.CtlError(r.json()["detail"])
+        return r.json()
+
+    monkeypatch.setattr(ctl, "call", fake_call)
+    _real_sleep = time.sleep
+    monkeypatch.setattr(ctl.time, "sleep", lambda _: _real_sleep(0.02))
+    assert ctl.main(["create", "dev1", "--mem", "1", "--disk", "10", "--shared-network"]) == 0
+    assert ctl.main(["snapshot", "dev1", "clean"]) == 0
+    assert ctl.main(["exec", "dev1", "--checkpoint", "--", "echo", "deployed"]) == 0
+    out = capsys.readouterr().out
+    assert "deployed" in out and "homestack restore dev1" in out
+    assert ctl.main(["snapshots", "dev1"]) == 0
+    out = capsys.readouterr().out
+    assert "clean" in out and "Checkpoint" in out
+    sid = [l.split()[0] for l in out.splitlines() if "clean" in l][0]
+    assert ctl.main(["restore", "dev1", sid, "-y"]) == 0
+    assert ctl.main(["clone", "dev1", "dev2"]) == 0
+    assert ctl.main(["ports", "dev1"]) == 0
+    assert "8080" in capsys.readouterr().out
+    with pytest.raises(SystemExit) as e:
+        ctl.main(["exec", "dev1", "--", "exit 4"])
+    assert e.value.code == 4
+    assert ctl.main(["import", "vm.hsvm", "x"]) == 1  # must be piped in

@@ -3,6 +3,31 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com),
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [0.6.0] - 2026-12-07
+
+Homestack for developers.
+
+### Added
+- **One Mac is enough.** The guided tour asks where VMs should run. "On this Mac" needs one command
+  (`./host/install.sh --local`): no second Mac, no Remote Login, no jump user.
+- **Snapshots and rollback** for any VM (APFS copy-on-write, so they start almost free). Restores save the
+  current state first, so they can be undone. Scheduled snapshots with automatic pruning.
+- **Run commands with a checkpoint** (`homestack exec --checkpoint`): deploy, and roll back if it breaks.
+- **Clones**: copy a set-up VM in seconds.
+- **Share whole VMs** as `.hsvm` files: export from one Mac, import on another. Imports are checked before use
+  and get the importer's own SSH key.
+- **MCP server** (`mcp/homestack_mcp.py`, no dependencies) so Claude Code, Claude Desktop, Cursor and other AI
+  tools can create VMs, run commands, deploy with automatic rollback, snapshot, clone, export and import.
+  Supports MCP 2026-07-28 and earlier versions.
+- **Shared network** (opt-in): VMs reach each other at `lima-<name>.internal`; the home network stays blocked.
+- **Port forwarding**: see what's listening in a VM and open it on `localhost` in one click.
+- **Resource monitor** window: CPU history and memory per VM, memory budget, free disk, snapshot space.
+- Command line: `snapshot`, `snapshots`, `restore`, `clone`, `exec`, `ports`, `export`, `import`.
+
+### Changed
+- **License: GNU AGPL-3.0**, with a commercial license available (see COMMERCIAL.md). 0.5.0 and earlier stay MIT.
+- One menu everywhere. On the Mac that hosts VMs, host tools moved to **⋯ → Host tools…**.
+
 ## [0.5.0] - 2026-12-06
 
 First public release (alpha).

@@ -90,6 +90,20 @@ struct SettingsView: View {
             } header: { Text("General") }
 
             Section {
+                Text("Let Claude Code, Claude Desktop, Cursor and other AI tools create VMs, run commands, "
+                     + "deploy with a checkpoint and roll back, through the Homestack MCP server. "
+                     + "They ask you before anything destructive.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                copyRow("Claude Code", "claude mcp add homestack -- python3 \"\(mcpPath)\"")
+                copyRow("Claude Desktop / Cursor (JSON)",
+                        "\"homestack\": { \"command\": \"python3\", \"args\": [\"\(mcpPath)\"] }")
+                Text("The first time, macOS may ask to let it read Homestack's key from your Keychain: "
+                     + "click Always Allow.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { Text("AI tools (MCP)") }
+
+            Section {
                 DisclosureGroup("Advanced") {
                     SecureField("Paste a token from homestack-agent init", text: $tokenField)
                     HStack {
@@ -133,5 +147,27 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .padding(.bottom, 8)
+    }
+
+    /// Where the Homestack folder is (install.sh records it; ~/Developer/Homestack otherwise).
+    private var mcpPath: String {
+        let repo = UserDefaults.standard.string(forKey: "repoPath")
+            ?? (NSHomeDirectory() + "/Developer/Homestack")
+        return repo + "/mcp/homestack_mcp.py"
+    }
+
+    private func copyRow(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.medium))
+            HStack(alignment: .top) {
+                Text(text).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    message = "Copied."
+                }
+            }
+        }
     }
 }

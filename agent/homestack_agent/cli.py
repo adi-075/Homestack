@@ -54,6 +54,8 @@ total_disk_gib = 120         # all VM disks together
 min_free_disk_gib = 15       # keep this much free space on the Mac
 desktop_min_memory_gib = 2.0
 desktop_min_disk_gib = 15
+max_snapshots = 10           # per VM; snapshots are APFS clones, so they start almost free
+max_import_gib = 40          # biggest .hsvm file accepted for import
 """
 
 

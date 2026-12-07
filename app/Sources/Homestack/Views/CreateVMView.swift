@@ -20,6 +20,7 @@ struct CreateVMView: View {
     @LocalState private var kind = "server"
     @LocalState private var distroID = "ubuntu"
     @LocalState private var engine = ""
+    @LocalState private var sharedNetwork = false
     @LocalState private var cpus = 2
     @LocalState private var memory = 2.0
     @LocalState private var disk = 20.0
@@ -90,6 +91,12 @@ struct CreateVMView: View {
                     ForEach(engines, id: \.self) { e in
                         Text(e == "vz" ? "Apple Virtualization (fastest)" : "QEMU (most flexible)").tag(e)
                     }
+                }
+                Toggle("Shared network (VMs can talk to each other)", isOn: $sharedNetwork)
+                if sharedNetwork {
+                    Text("Other shared-network VMs reach this one at lima-\(name.isEmpty ? "<name>" : name).internal. "
+                         + "Your home network stays blocked.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
 
@@ -215,7 +222,8 @@ struct CreateVMView: View {
                 switch when {
                 case .now:
                     try await state.create(CreateVMRequest(name: name, cpus: cpus, memoryGib: memory, diskGib: Int(disk),
-                                                           kind: kind, engine: chosenEngine, distro: distroID))
+                                                           kind: kind, engine: chosenEngine, distro: distroID,
+                                                           sharedNetwork: sharedNetwork))
                 case .once:
                     let w = When(type: "once", at: ISO8601DateFormatter.plain.string(from: date))
                     try await state.addSchedule(ScheduleRequest(action: "create", vm: name, when: w, spec: spec))

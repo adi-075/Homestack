@@ -9,6 +9,14 @@
     homestack schedules
     homestack schedule rm <id>
     homestack host
+    homestack snapshot web1 ["before upgrade"]   # save the VM's disk (instant on APFS)
+    homestack snapshots web1
+    homestack restore web1 <snapshot-id>        # roll back (current state is saved first)
+    homestack clone web1 web2
+    homestack exec web1 [--checkpoint] -- 'cd app && git pull && make deploy'
+    homestack ports web1
+    homestack export web1                       # makes a .hsvm file you can share
+    cat vm.hsvm | homestack import - newname    # import someone's .hsvm
 
 Run it as vmhost (the setup script installs a `homestack` wrapper that does this).
 """
@@ -77,7 +85,7 @@ def wait(job: dict) -> None:
             print("✓" if j["state"] == "done" else f"✗ {j.get('error')}")
             if j["state"] == "failed":
                 sys.exit(1)
-            return
+            return j
         sys.stdout.write(".")
         sys.stdout.flush()
         time.sleep(2)
@@ -125,7 +133,8 @@ def cmd_top(args):
 
 def cmd_create(args):
     body = {"name": args.name, "cpus": args.cpus, "memory_gib": args.mem, "disk_gib": args.disk,
-            "kind": "desktop" if args.desktop else "server", "distro": args.distro}
+            "kind": "desktop" if args.desktop else "server", "distro": args.distro,
+            "shared_network": args.shared_network}
     if args.engine:
         body["engine"] = args.engine
     wait(call("POST", "/vms", body))
@@ -180,6 +189,77 @@ def cmd_schedule_rm(args):
     print("Removed.")
 
 
+def cmd_snapshot(args):
+    j = wait(call("POST", f"/vms/{args.name}/snapshots", {"label": args.label or ""}))
+    print(f"Snapshot {j['result']['id']}: {j['result']['label']}")
+
+
+def cmd_snapshots(args):
+    snaps = call("GET", f"/vms/{args.name}/snapshots")["snapshots"]
+    if not snaps:
+        print(f"No snapshots of {args.name}. Try: homestack snapshot {args.name}")
+    for x in snaps:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(x["created"]))
+        print(f"{x['id']}  {when}  {x['size_gib']:>5.1f}G  {'auto ' if x['auto'] else ''}{x['label']}")
+
+
+def cmd_restore(args):
+    if not args.yes and input(f"Roll {args.name} back to {args.id}? Its current state is saved first. [y/N] "
+                              ).strip().lower() != "y":
+        return
+    wait(call("POST", f"/vms/{args.name}/snapshots/{args.id}/restore"))
+
+
+def cmd_clone(args):
+    wait(call("POST", f"/vms/{args.src}/clone", {"name": args.dst}))
+
+
+def cmd_exec(args):
+    parts = args.command[1:] if args.command[:1] == ["--"] else args.command
+    command = " ".join(parts).strip()
+    if not command:
+        raise CtlError("Give a command after --")
+    j = wait(call("POST", f"/vms/{args.name}/exec", {"command": command, "checkpoint": args.checkpoint}))
+    r = j["result"]
+    sys.stdout.write(r["stdout"])
+    sys.stderr.write(r["stderr"])
+    if r.get("checkpoint"):
+        print(f"(checkpoint {r['checkpoint']}: undo with `homestack restore {args.name} {r['checkpoint']}`)")
+    if r["exit_code"]:
+        sys.exit(r["exit_code"])
+
+
+def cmd_ports(args):
+    ports = call("GET", f"/vms/{args.name}/ports")["ports"]
+    for p in ports:
+        print(f"{p['port']:>6}  {p['address']:<16} {p['process']}")
+    if not ports:
+        print("Nothing is listening (or the VM is stopped).")
+
+
+def cmd_export(args):
+    j = wait(call("POST", f"/vms/{args.name}/export"))
+    sock_dir = DEFAULT_SOCK.parent
+    print(f"{sock_dir / 'exports' / j['result']['file']}  ({j['result']['size_gib']} GiB)")
+
+
+def cmd_import(args):
+    if args.file != "-":
+        raise CtlError("Pipe the file in, so it's read with your permissions: cat vm.hsvm | homestack import - NAME")
+    if not DEFAULT_SOCK.exists():
+        raise CtlError(f"Agent socket not found at {DEFAULT_SOCK}. Is the agent running?")
+    conn = UnixHTTPConnection(DEFAULT_SOCK)
+    conn.timeout = None
+    conn.request("POST", f"/v1/imports?name={args.name}", body=sys.stdin.buffer, encode_chunked=True,
+                 headers={"Content-Type": "application/octet-stream", "Transfer-Encoding": "chunked"})
+    resp = conn.getresponse()
+    data = json.loads(resp.read() or b"{}")
+    conn.close()
+    if resp.status >= 400:
+        raise CtlError(str(data.get("detail")))
+    wait(data)
+
+
 def cmd_host(_):
     print(json.dumps(call("GET", "/host"), indent=2))
 
@@ -200,7 +280,40 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--distro", default="ubuntu", help="see `homestack distros`")
     c.add_argument("--desktop", action="store_true", help="Linux desktop you can view with Screen Sharing")
     c.add_argument("--engine", choices=["vz", "qemu"])
+    c.add_argument("--shared-network", action="store_true", help="let this VM reach other shared-network VMs")
     c.set_defaults(fn=cmd_create)
+
+    sn = sub.add_parser("snapshot", help="save the VM's disk")
+    sn.add_argument("name")
+    sn.add_argument("label", nargs="?")
+    sn.set_defaults(fn=cmd_snapshot)
+    sl = sub.add_parser("snapshots", help="list snapshots")
+    sl.add_argument("name")
+    sl.set_defaults(fn=cmd_snapshots)
+    rs = sub.add_parser("restore", help="roll back to a snapshot")
+    rs.add_argument("name")
+    rs.add_argument("id")
+    rs.add_argument("-y", "--yes", action="store_true")
+    rs.set_defaults(fn=cmd_restore)
+    cl = sub.add_parser("clone", help="copy a VM")
+    cl.add_argument("src")
+    cl.add_argument("dst")
+    cl.set_defaults(fn=cmd_clone)
+    ex = sub.add_parser("exec", help="run a command in a VM")
+    ex.add_argument("name")
+    ex.add_argument("--checkpoint", action="store_true", help="snapshot first, so you can roll back")
+    ex.add_argument("command", nargs="+", help="put it after --, e.g. -- make deploy")
+    ex.set_defaults(fn=cmd_exec)
+    po = sub.add_parser("ports", help="ports listening in a VM")
+    po.add_argument("name")
+    po.set_defaults(fn=cmd_ports)
+    xp = sub.add_parser("export", help="make a shareable .hsvm file")
+    xp.add_argument("name")
+    xp.set_defaults(fn=cmd_export)
+    im = sub.add_parser("import", help="make a VM from a .hsvm file (pipe it in)")
+    im.add_argument("file", help="- for stdin")
+    im.add_argument("name")
+    im.set_defaults(fn=cmd_import)
 
     for action in ("start", "stop", "rm"):
         a = sub.add_parser(action, help=f"{action} a VM")

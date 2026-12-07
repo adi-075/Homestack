@@ -1,6 +1,6 @@
 # Third-party notices
 
-Homestack's own code is MIT licensed (see [LICENSE](LICENSE)). It depends on the projects below.
+Homestack's own code is licensed under the GNU AGPL v3 (see [LICENSE](LICENSE)), with a commercial license also available ([COMMERCIAL.md](COMMERCIAL.md)). It depends on the projects below.
 **None of them is bundled or redistributed in this repository.** They're installed on your Mac by Homebrew or pip
 when you run the installer, under their own licenses.
 

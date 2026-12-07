@@ -33,11 +33,25 @@ final class AppState: ObservableObject {
 
     let tunnel = TunnelManager()
 
-    /// Running on the host Mac itself? Then the app shows the host menu and talks to the
-    /// agent directly on this Mac (no SSH, no pairing), using the host token from the Keychain.
-    let isHost = FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/dev.homestack.agent.plist")
+    /// Do the VMs run on this Mac? Then the app talks to the agent directly (no SSH tunnel,
+    /// no pairing), using the host token from the Keychain. Re-checked when the menu opens,
+    /// so it switches on right after the same-Mac setup finishes.
+    @Published private(set) var isHost = AppState.hostInstalled
+    static var hostInstalled: Bool {
+        FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/dev.homestack.agent.plist")
+    }
+
+    func recheckHost() {
+        let now = Self.hostInstalled
+        if now != isHost { isHost = now }
+    }
     @Published var hostReachable = false
     @Published var hostInfo: HostInfo?
+    @Published var focusVM: String?              // VM picked for the Snapshots / Ports windows
+    @Published var monitorVisible = false
+    @Published var busy: String?                 // e.g. "Uploading web1.hsvm…"
+    var forwards: [String: Process] = [:]        // "vm:port" -> ssh -L process
+    var forwardPorts: [String: Int] = [:]        // "vm:port" -> local port on this Mac
 
     private var menuVisible = false
     private var pollTask: Task<Void, Never>?
@@ -77,7 +91,7 @@ final class AppState: ObservableObject {
     var isOnline: Bool { isHost ? hostReachable : tunnel.state == .up }
     var runningMemory: Double { vms.filter(\.isRunning).reduce(0) { $0 + $1.memoryGib } }
 
-    private var client: APIClient? {
+    var client: APIClient? {
         if isHost {
             guard let token = Keychain.readHostToken() else { return nil }
             return APIClient(localPort: remotePort, token: token)  // the agent itself, on this Mac
@@ -119,6 +133,7 @@ final class AppState: ObservableObject {
     // MARK: menu lifecycle (work only while you're looking)
 
     func menuOpened() {
+        recheckHost()
         menuVisible = true
         idleCloseTask?.cancel()
         if !isHost { ensureConnected() }
@@ -134,7 +149,8 @@ final class AppState: ObservableObject {
         idleCloseTask?.cancel()
         idleCloseTask = Task { [weak self, idleClose] in
             try? await Task.sleep(nanoseconds: idleClose * 1_000_000_000)
-            guard let self, !Task.isCancelled, !self.menuVisible, self.pending.isEmpty else { return }
+            guard let self, !Task.isCancelled, !self.menuVisible, !self.monitorVisible, self.pending.isEmpty,
+                  self.forwards.values.allSatisfy({ !$0.isRunning }) else { return }
             self.tunnel.stop()
         }
     }
@@ -175,6 +191,11 @@ final class AppState: ObservableObject {
     /// Rewrites Homestack's own ssh_config for the current route. Returns the jump info used.
     @discardableResult
     func updateSSHConfig() async -> SSHConfig.Jump? {
+        if isHost {  // VMs on this Mac: connect straight to 127.0.0.1, no jump host
+            route = "this Mac"
+            SSHConfig.write(vms: vms, jump: nil, customHost: nil, local: true)
+            return nil
+        }
         let jump = await resolveJump()
         SSHConfig.write(vms: vms, jump: jump, customHost: mode == .custom ? customHost : nil)
         return jump
@@ -214,7 +235,7 @@ final class AppState: ObservableObject {
 
     // MARK: polling
 
-    private func startPolling() {
+    func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while let self, !Task.isCancelled {
@@ -246,11 +267,8 @@ final class AppState: ObservableObject {
             }
             vms = try await client.vms()
             schedules = try await client.schedules()
-            if isHost {
-                hostInfo = try await client.host()
-            } else {
-                await updateSSHConfig()
-            }
+            hostInfo = try await client.host()
+            if !isHost { await updateSSHConfig() }
             await updatePending(client)
             lastError = nil
         } catch let e as APIError {
@@ -299,7 +317,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func run(_ vm: String, _ op: (APIClient) async throws -> Job) async {
+    func run(_ vm: String, _ op: (APIClient) async throws -> Job) async {
         guard let client else { return }
         do {
             let job = try await op(client)
@@ -397,7 +415,7 @@ final class AppState: ObservableObject {
                 lastError = "VS Code reads ~/.ssh/config. Turn on \"ssh hs-<name> everywhere\" in Settings first."
                 return
             }
-            Connect.open(vm, with: chosen, useOwnConfig: mode != .custom)
+            Connect.open(vm, with: chosen, useOwnConfig: isHost || mode != .custom)
         }
     }
 
@@ -417,7 +435,7 @@ final class AppState: ObservableObject {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
                 var args: [String] = []
-                if mode != .custom { args += ["-F", SSHConfig.managedFile.path] }
+                if isHost || mode != .custom { args += ["-F", SSHConfig.managedFile.path] }
                 args += ["-N", "-T", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes",
                          "-o", "ServerAliveInterval=20",
                          "-L", "127.0.0.1:\(localPort):127.0.0.1:\(info.vncPort)", "--", vm.hostAlias]
@@ -460,8 +478,10 @@ final class AppState: ObservableObject {
     /// Opens the tiny web dashboard through the tunnel. The token rides in the URL fragment,
     /// which browsers never send to the server; the page removes it right away.
     func openDashboard() {
-        guard isOnline, let token = Keychain.readToken(),
-              let url = URL(string: "http://127.0.0.1:\(localPort)/#token=\(token)") else {
+        let token = isHost ? Keychain.readHostToken() : Keychain.readToken()
+        let port = isHost ? remotePort : localPort
+        guard isOnline, let token,
+              let url = URL(string: "http://127.0.0.1:\(port)/#token=\(token)") else {
             lastError = "Connect first (open the menu), then try again."
             return
         }
@@ -550,6 +570,43 @@ final class AppState: ObservableObject {
             try? await Task.sleep(nanoseconds: 700_000_000)
         }
         update(2, .failed("The agent isn't answering. On the host Mac run: sudo launchctl kickstart -k system/dev.homestack.agent"))
+    }
+
+    /// Tour step for same-Mac setups: installed? token readable? agent answering?
+    func runLocalChecks(update: @escaping (Int, CheckState) -> Void) async {
+        for i in 0..<3 { update(i, .waiting) }
+        update(0, .running)
+        recheckHost()
+        guard isHost else {
+            update(0, .failed("Not installed yet. Run the command from the previous step and wait for Done."))
+            return
+        }
+        update(0, .ok)
+        update(1, .running)
+        guard Keychain.readHostToken() != nil else {
+            update(1, .failed("Can't read the Homestack key from your Keychain. If macOS asked, click Always Allow. "
+                              + "Or run: ./host/install.sh --repair"))
+            return
+        }
+        update(1, .ok)
+        update(2, .running)
+        for _ in 0..<15 {
+            if let client, let h = try? await client.health() {
+                agentVersion = h.version
+                hostReachable = true
+                limits = try? await client.limits()
+                if limits == nil {
+                    update(2, .failed("The agent didn't accept this Mac's key. Run: ./host/install.sh --repair"))
+                    return
+                }
+                paired = true
+                update(2, .ok)
+                await refresh()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
+        update(2, .failed("The agent isn't answering. Run: sudo launchctl kickstart -k system/dev.homestack.agent"))
     }
 
     // MARK: host-only actions (menu on the host Mac)

@@ -23,11 +23,14 @@ struct VM: Codable, Identifiable, Hashable {
     let lastUpdate: Double?
     let sshUser: String
     let usage: Usage?
+    let network: String?    // "isolated" or "shared"
+    let snapshots: Int?
 
     var isRunning: Bool { status == "Running" }
     var isDesktop: Bool { kind == "desktop" }
     var engineLabel: String { engine == "qemu" ? "QEMU" : "Apple VZ" }
     var hostAlias: String { "hs-\(name)" }
+    var isShared: Bool { network == "shared" }
 }
 
 struct Usage: Codable, Hashable {
@@ -47,6 +50,8 @@ struct HostInfo: Codable, Hashable {
     let freeDiskGib: Double
     let vms: Int
     let running: Int
+    let snapshotsGib: Double?
+    let exportsGib: Double?
 
     var pressureText: String {
         switch memoryPressure {
@@ -70,6 +75,7 @@ struct Job: Codable, Identifiable, Hashable {
     let vm: String
     let state: String
     let error: String?
+    let result: JobResult?
 
     var isFinished: Bool { state == "done" || state == "failed" }
 }
@@ -133,7 +139,39 @@ struct CreateVMRequest: Codable {
     let kind: String
     let engine: String?
     let distro: String
+    var sharedNetwork: Bool = false
 }
+
+/// Whatever a finished job reports back (only the fields that action uses are set).
+struct JobResult: Codable, Hashable {
+    let id: String?
+    let label: String?
+    let file: String?
+    let sizeGib: Double?
+    let vm: String?
+    let exitCode: Int?
+    let checkpoint: String?
+}
+
+struct Snapshot: Codable, Identifiable, Hashable {
+    let id: String
+    let label: String
+    let created: Double
+    let auto: Bool
+    let sizeGib: Double
+    var date: Date { Date(timeIntervalSince1970: created) }
+}
+
+struct SnapshotList: Codable { let snapshots: [Snapshot] }
+
+struct PortInfo: Codable, Identifiable, Hashable {
+    var id: Int { port }
+    let port: Int
+    let address: String
+    let process: String
+}
+
+struct PortList: Codable { let ports: [PortInfo] }
 
 struct When: Codable, Hashable {
     var type: String  // "once" | "daily"

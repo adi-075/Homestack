@@ -1,7 +1,9 @@
+import AppKit
 import SwiftUI
 
 struct VMRowView: View {
     @EnvironmentObject var state: AppState
+    @Environment(\.openWindow) private var openWindow
     let vm: VM
     let job: Job?
 
@@ -24,7 +26,8 @@ struct VMRowView: View {
                             .help("Keep awake: idle auto-stop is off")
                     }
                 }
-                Text("\(state.distro(for: vm)?.name ?? "Linux") · \(vm.cpus) CPU · \(vm.memoryGib.gb) · \(vm.diskGib.gb)")
+                Text("\(state.distro(for: vm)?.name ?? "Linux") · \(vm.cpus) CPU · \(vm.memoryGib.gb) · \(vm.diskGib.gb)"
+                     + (vm.isShared ? " · shared net" : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -58,10 +61,7 @@ struct VMRowView: View {
 
     @ViewBuilder
     private var actions: some View {
-        if vm.isRunning && state.isHost {
-            Button { Task { await state.stop(vm) } } label: { Image(systemName: "stop.fill") }
-                .help("Stop")
-        } else if vm.isRunning {
+        if vm.isRunning {
             if vm.isDesktop {
                 Button { Task { await state.openDesktop(vm) } } label: { Image(systemName: "rectangle.on.rectangle") }
                     .help("View screen (Screen Sharing)")
@@ -75,18 +75,23 @@ struct VMRowView: View {
                 .help("Start")
         }
         Menu {
-            if !state.isHost {
-                if vm.isDesktop {
-                    Button("View screen") { Task { await state.openDesktop(vm) } }
-                        .disabled(!vm.isRunning)
-                }
-                ForEach(ConnectApp.allCases) { app in
-                    Button("Open shell in \(app.label)") { state.connect(to: vm, with: app) }
-                        .disabled(!vm.isRunning)
-                }
-                Button("Copy SSH command") { Connect.copyCommand(vm) }
-                Divider()
+            if vm.isDesktop {
+                Button("View screen") { Task { await state.openDesktop(vm) } }
+                    .disabled(!vm.isRunning)
             }
+            ForEach(ConnectApp.allCases) { app in
+                Button("Open shell in \(app.label)") { state.connect(to: vm, with: app) }
+                    .disabled(!vm.isRunning)
+            }
+            Button("Copy SSH command") { Connect.copyCommand(vm) }
+            Button("Open ports…") { show("ports") }
+                .disabled(!vm.isRunning)
+            Divider()
+            Button("Take snapshot") { Task { await state.takeSnapshot(vm) } }
+            Button("Snapshots…" + ((vm.snapshots ?? 0) > 0 ? " (\(vm.snapshots ?? 0))" : "")) { show("snapshots") }
+            Button("Clone…") { Task { await state.clone(vm) } }
+            Button("Export as .hsvm file…") { Task { await state.export(vm) } }
+            Divider()
             Button("Install updates") { Task { await state.update(vm, reboot: false) } }
                 .disabled(!vm.isRunning)
             Button("Install updates and restart if needed") { Task { await state.update(vm, reboot: true) } }
@@ -101,6 +106,12 @@ struct VMRowView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+    }
+
+    private func show(_ window: String) {
+        state.focusVM = vm.name
+        openWindow(id: window)
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 

@@ -10,6 +10,12 @@ struct MenuView: View {
             header
             Divider()
             content
+            if let busy = state.busy {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(busy).font(.caption).foregroundStyle(.secondary)
+                }
+            }
             if let note = state.versionMismatch {
                 Label(note, systemImage: "arrow.down.circle")
                     .font(.caption)
@@ -58,8 +64,8 @@ struct MenuView: View {
     private var content: some View {
         if !state.paired && !state.isConfigured {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Let's connect your host Mac.").font(.body.weight(.medium))
-                Text("A short guided tour sets up both Macs. About 5 minutes.")
+                Text("Let's set up Homestack.").font(.body.weight(.medium))
+                Text("Run VMs on this Mac, or on another Mac you own. About 5 minutes.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Start the guided tour") { open("tour") }
                     .buttonStyle(.borderedProminent)
@@ -107,20 +113,30 @@ struct MenuView: View {
                 .disabled(!state.isOnline)
             Button { open("schedules") } label: { Label("Schedules", systemImage: "calendar.badge.clock") }
                 .disabled(!state.isOnline)
+            Button { open("monitor") } label: { Image(systemName: "chart.xyaxis.line") }
+                .disabled(!state.isOnline)
+                .help("Resource monitor")
             Spacer()
             Menu {
+                Button("Import a VM (.hsvm)…") { state.importVM() }
+                    .disabled(!state.isOnline)
                 Button("Install updates on all running VMs") { Task { await state.updateAll(reboot: false) } }
                     .disabled(!state.isOnline)
                 Divider()
                 Button("Web dashboard") { state.openDashboard() }
                     .disabled(!state.isOnline)
+                if state.isHost {
+                    Button("Host tools…") { open("host") }
+                }
                 Button("Settings…") { open("settings") }
                 Button("Guided tour…") { open("tour") }
-                Divider()
-                if state.isOnline || state.tunnel.state == .connecting {
-                    Button("Disconnect") { state.disconnect() }
-                } else {
-                    Button("Connect") { state.ensureConnected() }
+                if !state.isHost {
+                    Divider()
+                    if state.isOnline || state.tunnel.state == .connecting {
+                        Button("Disconnect") { state.disconnect() }
+                    } else {
+                        Button("Connect") { state.ensureConnected() }
+                    }
                 }
                 Divider()
                 Button("Quit Homestack") { NSApp.terminate(nil) }
@@ -137,6 +153,7 @@ struct MenuView: View {
     }
 
     private var statusColor: Color {
+        if state.isHost { return state.isOnline ? .green : (state.isConfigured ? .red : .gray) }
         switch state.tunnel.state {
         case .up: return .green
         case .connecting: return .yellow
@@ -146,6 +163,10 @@ struct MenuView: View {
     }
 
     private var statusText: String {
+        if state.isHost {
+            return state.isOnline ? "VMs on this Mac" + (state.agentVersion.map { " · v\($0)" } ?? "")
+                : (state.isConfigured ? "Agent not answering" : "Not set up yet")
+        }
         switch state.tunnel.state {
         case .up: return "Connected via \(state.route)" + (state.agentVersion.map { " · v\($0)" } ?? "")
         case .connecting: return "Connecting via \(state.route.isEmpty ? "…" : state.route)…"

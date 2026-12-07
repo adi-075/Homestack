@@ -5,6 +5,7 @@
 # only when it needs it. The guided tour in the Homestack app gives you the
 # exact command, with your keys filled in:
 #
+#   ./host/install.sh --local --key "ssh-ed25519 AAAA..."   # VMs on this Mac (no second Mac)
 #   ./host/install.sh --mode wireguard --key "ssh-ed25519 AAAA..." \
 #       --token-hash <64 hex> --wg-peer <client Mac WireGuard public key>
 #
@@ -38,6 +39,7 @@ while [ $# -gt 0 ]; do
     --repair) ACTION=repair; shift ;;
     --update) ACTION=update; shift ;;
     --mode) MODE="$2"; SETUP_ARGS+=("$1" "$2"); shift 2 ;;
+    --local) MODE=local; SETUP_ARGS+=(--mode local); shift ;;
     --key|--token-hash|--wg-peer|--wg-port) SETUP_ARGS+=("$1" "$2"); shift 2 ;;
     --dry-run) SETUP_ARGS+=("$1"); shift ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
@@ -61,11 +63,13 @@ ask()  { local a; printf '  %s [y/N] ' "$1"; read -r a; [ "$a" = y ] || [ "$a" =
 
 # Read the mode from an existing install when checking, repairing or updating.
 if [ "$ACTION" != install ] && [ -z "$MODE" ]; then
-  if sudo test -f /Library/LaunchDaemons/dev.homestack.wireguard.plist 2>/dev/null; then MODE=wireguard; else MODE=home; fi
+  if sudo test -f /Library/LaunchDaemons/dev.homestack.wireguard.plist 2>/dev/null; then MODE=wireguard
+  elif id "$VMHOST" >/dev/null 2>&1 && ! id "$JUMP" >/dev/null 2>&1; then MODE=local
+  else MODE=home; fi
 fi
 MODE="${MODE:-home}"
 # WireGuard and Tailscale are built but not released yet.
-if [ "$ACTION" = install ] && [ "$MODE" != home ] && [ "${HOMESTACK_EXPERIMENTAL_REMOTE:-0}" != 1 ]; then
+if [ "$ACTION" = install ] && [ "$MODE" != home ] && [ "$MODE" != local ] && [ "${HOMESTACK_EXPERIMENTAL_REMOTE:-0}" != 1 ]; then
   echo "Remote access ($MODE) is coming soon. This version works on your home Wi-Fi: use --mode home."
   exit 1
 fi
@@ -93,6 +97,7 @@ preflight() {
   # A sleeping host Mac can't serve VMs.
   local sleep_min; sleep_min=$(pmset -g | awk '$1 == "sleep" {print $2; exit}')
   if [ "${sleep_min:-1}" = 0 ]; then ok "Never sleeps"
+  elif [ "$MODE" = local ]; then info "VMs pause while this Mac sleeps and carry on when it wakes"
   else
     warn "Host Mac sleeps after ${sleep_min} min, so VMs go offline" "sudo pmset -a sleep 0 womp 1"
     if [ "$CHECK_ONLY" = 0 ] && ask "Set the host Mac to never sleep (the display can still turn off)?"; then
@@ -109,7 +114,8 @@ preflight() {
     *) ok "Homestack folder isn't synced by iCloud" ;;
   esac
 
-  if nc -z -G 2 127.0.0.1 22 >/dev/null 2>&1; then ok "Remote Login is on"
+  if [ "$MODE" = local ]; then info "VMs run on this Mac: Remote Login isn't needed"
+  elif nc -z -G 2 127.0.0.1 22 >/dev/null 2>&1; then ok "Remote Login is on"
   else
     bad "Remote Login is off" "System Settings → General → Sharing → Remote Login"
     if [ "$CHECK_ONLY" = 0 ]; then
@@ -217,6 +223,10 @@ trust_app_keychain() {
 run_setup() {
   new_host_token
   SETUP_ARGS+=(--host-token-hash "$HOST_HASH")
+  # Same-Mac setup: only the menu on this Mac talks to the agent, so the remote token is unusable.
+  if [ "$MODE" = local ] && ! printf '%s ' "${SETUP_ARGS[@]}" | grep -q -- '--token-hash '; then
+    SETUP_ARGS+=(--token-hash "$(openssl rand -hex 32)")
+  fi
   step "Setting up Homestack (asks for your password)"
   sudo "$HERE/setup-host.sh" "${SETUP_ARGS[@]}" || { bad "Setup failed" "Read the error above, fix it, and run this again"; return 1; }
 }
@@ -232,13 +242,16 @@ verify() {
   sudo -v || true
 
   # Users
-  for u in "$VMHOST" "$JUMP"; do
+  local users=("$VMHOST")
+  [ "$MODE" = local ] || users+=("$JUMP")
+  for u in "${users[@]}"; do
     if id "$u" >/dev/null 2>&1; then
       if dseditgroup -o checkmember -m "$u" admin >/dev/null 2>&1; then
         bad "User $u is an admin" "Remove admin rights: sudo dseditgroup -o edit -d $u -t user admin"
       else ok "User $u exists and is not an admin"; fi
     else bad "User $u is missing" "Run the install again"; fi
   done
+  if [ "$MODE" != local ]; then
   # Remote Login may be limited to certain users; the jump user must be allowed in.
   if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then
     if dseditgroup -o checkmember -m "$JUMP" com.apple.access_ssh >/dev/null 2>&1; then
@@ -275,6 +288,8 @@ verify() {
     if sudo grep -q '^restrict,port-forwarding,permitopen=.*command="/usr/bin/false"' "$ak"; then ok "Jump key is tunnels-only (can't run commands)"
     else bad "Jump key has no lockdown rules" "Run the install again"; fi
   else bad "Jump key file is missing" "Run the install again"; fi
+
+  fi  # jump user checks
 
   # Agent
   if sudo test -x "$PREFIX/venv/bin/homestack-agent"; then ok "Agent installed in $PREFIX"
@@ -378,8 +393,10 @@ update_homestack() {
 
   # Refresh the jump key line (keeps the same key; picks up any new port rules).
   # shellcheck disable=SC2024
-  sudo -u "$VMHOST" -H "$PREFIX/venv/bin/homestack-agent" jump-keys | sudo tee "/Users/$JUMP/.ssh/authorized_keys" >/dev/null \
-    && ok "Jump key rules refreshed"
+  if [ "$MODE" != local ]; then
+    sudo -u "$VMHOST" -H "$PREFIX/venv/bin/homestack-agent" jump-keys | sudo tee "/Users/$JUMP/.ssh/authorized_keys" >/dev/null \
+      && ok "Jump key rules refreshed"
+  fi
   sudo launchctl kickstart -k system/dev.homestack.agent 2>/dev/null || true
   sleep 2
   local new; new="$(curl -s --max-time 3 http://127.0.0.1:7878/v1/health | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"

@@ -38,6 +38,10 @@ class Limits:
     # Desktop VMs need more room.
     desktop_min_memory_gib: float = 2.0
     desktop_min_disk_gib: int = 15
+    # Snapshots kept per VM (oldest automatic ones are removed first).
+    max_snapshots: int = 10
+    # Largest .hsvm file accepted for import (compressed size).
+    max_import_gib: int = 40
 
 
 @dataclass(frozen=True)
