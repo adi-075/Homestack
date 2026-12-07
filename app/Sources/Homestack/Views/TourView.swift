@@ -8,9 +8,11 @@ struct TourView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
 
-    enum Step: Int, CaseIterable { case welcome, mode, mini, pair, remote, test, done }
+    enum Step: Int, CaseIterable { case welcome, placement, local, mode, mini, pair, remote, test, done }
+    enum Placement { case thisMac, otherMac }
 
     @LocalState private var step: Step = .welcome
+    @LocalState private var placement: Placement = .thisMac
     @LocalState private var mode: ConnectionMode = .home
     @LocalState private var prepared: AppState.Prepared?
     @LocalState private var prepError: String?
@@ -44,7 +46,10 @@ struct TourView: View {
     // MARK: chrome
 
     private var visibleSteps: [Step] {
-        Step.allCases.filter { $0 != .remote || mode != .home }
+        switch placement {
+        case .thisMac: return [.welcome, .placement, .local, .test, .done]
+        case .otherMac: return Step.allCases.filter { $0 != .local && ($0 != .remote || mode != .home) }
+        }
     }
 
     private var progress: some View {
@@ -65,6 +70,11 @@ struct TourView: View {
             Spacer()
             switch step {
             case .welcome: Button("Get started") { go(1) }.keyboardShortcut(.defaultAction)
+            case .placement:
+                Button("Continue") {
+                    if placement == .thisMac { prepare() } else { go(1) }
+                }.keyboardShortcut(.defaultAction)
+            case .local: Button("It finished") { go(1) }.keyboardShortcut(.defaultAction)
             case .mode: Button("Continue") { prepare() }.keyboardShortcut(.defaultAction)
             case .mini: Button("I ran it") { go(1) }.keyboardShortcut(.defaultAction)
             case .pair:
@@ -107,6 +117,8 @@ struct TourView: View {
     private var content: some View {
         switch step {
         case .welcome: welcome
+        case .placement: placementPicker
+        case .local: localSetup
         case .mode: modePicker
         case .mini: miniSetup
         case .pair: pairing
@@ -120,15 +132,66 @@ struct TourView: View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: "server.rack").font(.system(size: 34)).foregroundStyle(Color.accentColor)
             Text("Welcome to Homestack").font(.title2.weight(.semibold))
-            Text("Turn a spare Mac into a small private cloud. Make Linux servers and desktops, "
-                 + "pick their size, and use them from this Mac.")
+            Text("Spin up Linux servers and desktops in seconds, save and roll back their state, "
+                 + "and let your AI tools use them. Right here, or on another Mac you own.")
             VStack(alignment: .leading, spacing: 8) {
                 Label("About 5 minutes", systemImage: "clock")
-                Label("A second Mac to host your VMs, with Homebrew installed", systemImage: "desktopcomputer")
-                Label("Nothing is installed in your own account on the host Mac. VMs live in a separate, locked-down user.",
+                Label("Homebrew (the installer offers to set it up)", systemImage: "shippingbox")
+                Label("Nothing is installed in your own account. VMs live in a separate, locked-down user.",
                       systemImage: "lock.shield")
             }
             .foregroundStyle(.secondary)
+        }
+    }
+
+    private var placementPicker: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Where should your VMs run?").font(.title3.weight(.semibold))
+            choice(placement == .thisMac, "On this Mac", "laptopcomputer",
+                   "Simplest. Nothing else to set up. VMs pause while this Mac sleeps.") { placement = .thisMac }
+            choice(placement == .otherMac, "On another Mac", "desktopcomputer",
+                   "A Mac mini, iMac or old laptop that stays on. Use its VMs from this Mac over your home network.") {
+                placement = .otherMac
+            }
+            Text("You can add another Mac later.").font(.caption).foregroundStyle(.secondary)
+            Toggle("Optional: let me type ssh hs-<name> in any terminal and use VS Code (adds one line to ~/.ssh/config)",
+                   isOn: $addInclude)
+                .font(.caption)
+            if let prepError { Text(prepError).font(.caption).foregroundStyle(.red) }
+        }
+    }
+
+    private func choice(_ selected: Bool, _ title: String, _ symbol: String, _ detail: String,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(title, systemImage: symbol).font(.body.weight(.medium))
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8)
+                .stroke(selected ? Color.accentColor : Color.secondary.opacity(0.3)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var localSetup: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Set up Homestack on this Mac").font(.title3.weight(.semibold))
+            Text("One command. It asks for your password, installs what's missing (Lima, Python), "
+                 + "and creates the locked-down user your VMs run as.")
+                .foregroundStyle(.secondary)
+            stepBox(1, "Run this in Terminal (no sudo)", code: localCommand)
+            Button("Open it in Terminal for me") { runInTerminal(localCommand) }
+            Text("When it says Done, come back and click It finished.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -282,9 +345,15 @@ struct TourView: View {
     private var tests: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Checking the connection").font(.title3.weight(.semibold))
-            checkRow(0, "Reach the host Mac")
-            checkRow(1, "Log in with your key (locked-down jump user)")
-            checkRow(2, "Talk to the Homestack agent")
+            if placement == .thisMac {
+                checkRow(0, "Homestack is installed on this Mac")
+                checkRow(1, "This app can unlock it (Keychain)")
+                checkRow(2, "Talk to the Homestack agent")
+            } else {
+                checkRow(0, "Reach the host Mac")
+                checkRow(1, "Log in with your key (locked-down jump user)")
+                checkRow(2, "Talk to the Homestack agent")
+            }
             if mode == .wireguard {
                 Text("At home, Homestack talks to the host Mac directly. Away, it uses WireGuard automatically.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -301,7 +370,9 @@ struct TourView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Server VMs open in Terminal or VS Code", systemImage: "terminal")
                 Label("Desktop VMs open in Screen Sharing", systemImage: "display")
-                Label("Anytime on the host Mac: ./host/install.sh --check", systemImage: "stethoscope")
+                Label("Snapshots and clones from each VM's menu", systemImage: "camera.on.rectangle")
+                Label("AI tools: Settings → AI tools (MCP)", systemImage: "sparkles")
+                Label("Anytime: ./host/install.sh --check", systemImage: "stethoscope")
             }
             .foregroundStyle(.secondary)
         }
@@ -355,6 +426,25 @@ struct TourView: View {
         "git clone https://github.com/adi-075/Homestack.git ~/Developer/Homestack && cd ~/Developer/Homestack"
     }
 
+    private var localCommand: String {
+        guard let p = prepared else { return "(go back one step)" }
+        return "[ -d ~/Developer/Homestack ] || git clone https://github.com/adi-075/Homestack.git ~/Developer/Homestack\n"
+            + "cd ~/Developer/Homestack && ./host/install.sh --local --key '\(p.sshPublicKey)'"
+    }
+
+    /// Writes the command to a .command file (holds only a public key) and opens it in Terminal.
+    private func runInTerminal(_ command: String) {
+        let url = AppFiles.file("setup.command")
+        let script = "#!/bin/zsh\n" + command + "\n"
+        do {
+            try script.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+            NSWorkspace.shared.open(url)
+        } catch {
+            prepError = error.localizedDescription
+        }
+    }
+
     private var setupCommand: String {
         guard let p = prepared else { return "(go back one step)" }
         var cmd = "./host/install.sh --mode \(mode.rawValue) \\\n  --key '\(p.sshPublicKey)' \\\n  --token-hash \(p.tokenHash)"
@@ -395,7 +485,11 @@ struct TourView: View {
         if mode == .wireguard && WireGuardKeys.isValidEndpoint(endpoint) { state.wgEndpoint = endpoint }
         testing = true
         Task {
-            await state.runChecks { i, s in checks[i] = s }
+            if placement == .thisMac {
+                await state.runLocalChecks { i, s in checks[i] = s }
+            } else {
+                await state.runChecks { i, s in checks[i] = s }
+            }
             testing = false
         }
     }

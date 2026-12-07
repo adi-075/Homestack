@@ -32,13 +32,15 @@ enum SSHConfig {
     }
 
     /// jump: Homestack-managed route to the host Mac. customHost: your own alias (custom mode).
-    static func write(vms: [VM], jump: Jump?, customHost: String?) {
+    static func write(vms: [VM], jump: Jump?, customHost: String?, local: Bool = false) {
         let keyLines: [String] = FileManager.default.fileExists(atPath: Credentials.sshKey.path)
             ? ["  IdentityFile \"\(Credentials.sshKey.path)\"", "  IdentitiesOnly yes"] : []
         let known = "  UserKnownHostsFile \"\(knownHosts.path)\""
         var text = "# Managed by Homestack. Changes here are overwritten.\n\n"
-        let via: String
-        if let jump, TunnelManager.isSafeHost(jump.hostName) {
+        var via = ""
+        if local {
+            // VMs run on this Mac: their SSH ports are on 127.0.0.1, no hop needed.
+        } else if let jump, TunnelManager.isSafeHost(jump.hostName) {
             via = jumpAlias
             var block: [String] = [
                 "Host \(jumpAlias)",
@@ -63,7 +65,7 @@ enum SSHConfig {
         }
         // Our files live in "Application Support" (with a space). ProxyJump would pass that
         // path to the second ssh unquoted and break, so hop with a quoted ProxyCommand.
-        let hop = via == jumpAlias
+        let hop: String? = local ? nil : via == jumpAlias
             ? "  ProxyCommand /usr/bin/ssh -F \"\(managedFile.path)\" -W %h:%p \(jumpAlias)"
             : "  ProxyJump \(via)"
         for vm in vms.sorted(by: { $0.name < $1.name }) where VMName.isValid(vm.name) && vm.sshPort > 0 {
@@ -72,8 +74,8 @@ enum SSHConfig {
                 "  HostName 127.0.0.1",
                 "  Port \(vm.sshPort)",
                 "  User \(vm.sshUser)",
-                hop,
             ]
+            if let hop { block.append(hop) }
             block += keyLines
             block += [
                 "  HostKeyAlias \(vm.hostAlias)",

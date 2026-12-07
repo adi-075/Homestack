@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "homestack-agent"
-version = "0.5.0"
+version = "0.6.0"
 description = "The host side of Homestack: a small, locked-down agent that creates and runs Linux VMs with Lima on macOS."
 keywords = ["homelab", "self-hosted", "macos", "virtualization", "lima", "qemu", "proxmox-alternative", "apple-silicon", "linux-vm"]
 authors = [{ name = "Aditya" }]
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "AGPL-3.0-only" }
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.110",

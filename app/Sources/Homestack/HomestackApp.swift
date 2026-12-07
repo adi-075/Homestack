@@ -7,12 +7,8 @@ struct HomestackApp: App {
     var body: some Scene {
         // The menu bar item comes first so no window opens at launch.
         MenuBarExtra {
-            // On the host Mac itself: the host's own management menu.
-            if state.isHost {
-                HostMenuView().environmentObject(state)
-            } else {
-                MenuView().environmentObject(state)
-            }
+            // Same menu whether VMs run on this Mac or another one.
+            MenuView().environmentObject(state)
         } label: {
             let running = state.vms.filter(\.isRunning).count
             Image(systemName: state.lastError == nil ? "server.rack" : "exclamationmark.triangle")
@@ -32,6 +28,26 @@ struct HomestackApp: App {
 
         Window("Welcome to Homestack", id: "tour") {
             TourView().environmentObject(state)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Host Tools", id: "host") {
+            HostMenuView().environmentObject(state)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Resource Monitor", id: "monitor") {
+            MonitorView().environmentObject(state)
+        }
+        .defaultSize(width: 640, height: 520)
+
+        Window("Snapshots", id: "snapshots") {
+            SnapshotsView().environmentObject(state)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Open Ports", id: "ports") {
+            PortsView().environmentObject(state)
         }
         .windowResizability(.contentSize)
 

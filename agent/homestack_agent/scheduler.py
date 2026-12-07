@@ -61,6 +61,9 @@ def run_schedule(service: Service, sched: dict) -> None:
             service.stop_vm(vm, source=f"schedule:{sched['id']}")
         elif action == "delete":
             service.delete_vm(vm, source=f"schedule:{sched['id']}")
+        elif action == "snapshot":
+            # Backups: keeps the newest snapshots (limits.max_snapshots), dropping old automatic ones.
+            service.snapshot_vm(vm, label="Scheduled backup", source=f"schedule:{sched['id']}", auto=True)
         elif action == "update":
             # Patch window: install updates and restart if the update needs it.
             if vm == "all":

@@ -26,6 +26,7 @@ class VMSpec(BaseModel):
     kind: Literal["server", "desktop"] = "server"
     engine: Literal["vz", "qemu"] | None = None
     distro: str = "ubuntu"
+    shared_network: bool = False  # join the private network shared by Homestack VMs
 
 
 class CreateVM(VMSpec):
@@ -71,7 +72,7 @@ class When(BaseModel):
 
 
 class CreateSchedule(BaseModel):
-    action: Literal["create", "start", "stop", "delete", "update"]
+    action: Literal["create", "start", "stop", "delete", "update", "snapshot"]
     vm: str
     when: When
     spec: VMSpec | None = None
@@ -95,6 +96,27 @@ class CreateSchedule(BaseModel):
 
 class KeepAwake(BaseModel):
     keep_awake: bool
+
+
+class SnapshotBody(BaseModel):
+    label: str = Field(default="", max_length=80)
+
+
+class CloneBody(BaseModel):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not valid_name(v):
+            raise ValueError("lowercase letters, numbers and dashes; start with a letter; max 32")
+        return v
+
+
+class ExecBody(BaseModel):
+    command: str = Field(min_length=1, max_length=20000)
+    checkpoint: bool = False  # snapshot first, so you can roll back
+    timeout: int = Field(default=600, ge=5, le=3600)
 
 
 # -- rate limiting ---------------------------------------------------------------
@@ -204,7 +226,8 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
     @app.post("/v1/vms", status_code=202, dependencies=A)
     def create_vm(body: CreateVM):
         job = service.create_vm(body.name, body.cpus, body.memory_gib, body.disk_gib,
-                                kind=body.kind, engine=body.engine, distro=body.distro)
+                                kind=body.kind, engine=body.engine, distro=body.distro,
+                                shared_network=body.shared_network)
         return job.to_dict()
 
     @app.post("/v1/vms/{name}/start", status_code=202, dependencies=A)
@@ -254,6 +277,82 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
         if j is None:
             raise HTTPException(404, "No such job.")
         return j.to_dict()
+
+    # -- snapshots, clone, export/import, run commands ------------------------------------
+    @app.get("/v1/vms/{name}/snapshots", dependencies=A)
+    def list_snapshots(name: str):
+        return {"snapshots": service.snapshots(name)}
+
+    @app.post("/v1/vms/{name}/snapshots", status_code=202, dependencies=A)
+    def take_snapshot(name: str, body: SnapshotBody):
+        return service.snapshot_vm(name, body.label).to_dict()
+
+    @app.post("/v1/vms/{name}/snapshots/{sid}/restore", status_code=202, dependencies=A)
+    def restore_snapshot(name: str, sid: str):
+        return service.restore_snapshot(name, sid).to_dict()
+
+    @app.delete("/v1/vms/{name}/snapshots/{sid}", dependencies=A)
+    def delete_snapshot(name: str, sid: str):
+        service.delete_snapshot(name, sid)
+        return {"ok": True}
+
+    @app.post("/v1/vms/{name}/clone", status_code=202, dependencies=A)
+    def clone_vm(name: str, body: CloneBody):
+        return service.clone_vm(name, body.name).to_dict()
+
+    @app.post("/v1/vms/{name}/exec", status_code=202, dependencies=A)
+    def exec_vm(name: str, body: ExecBody):
+        return service.exec_vm(name, body.command, checkpoint=body.checkpoint, timeout=body.timeout).to_dict()
+
+    @app.get("/v1/vms/{name}/ports", dependencies=A)
+    def ports(name: str):
+        return {"ports": service.ports(name)}
+
+    @app.post("/v1/vms/{name}/export", status_code=202, dependencies=A)
+    def export_vm(name: str):
+        return service.export_vm(name).to_dict()
+
+    @app.get("/v1/exports", dependencies=A)
+    def exports():
+        return {"exports": service.exports()}
+
+    @app.get("/v1/exports/{file}", dependencies=A)
+    def download_export(file: str):
+        from fastapi.responses import FileResponse
+
+        return FileResponse(service.export_path(file), media_type="application/octet-stream", filename=file)
+
+    @app.delete("/v1/exports/{file}", dependencies=A)
+    def delete_export(file: str):
+        service.delete_export(file)
+        return {"ok": True}
+
+    @app.post("/v1/imports", status_code=202, dependencies=A)
+    async def import_vm(request: Request, name: str):
+        """Upload a .hsvm file as the raw request body (streamed to disk, size-capped)."""
+        if not valid_name(name):
+            raise HTTPException(400, "Invalid VM name.")
+        cap = service.cfg.limits.max_import_gib * 1024**3
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > cap:
+            raise HTTPException(413, f"The file is over the {service.cfg.limits.max_import_gib} GiB import limit.")
+        service._need_free_space("import a VM")
+        path = service.new_upload_path()
+        size = 0
+        try:
+            with open(path, "wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > cap:
+                        raise HTTPException(413, "The file is over the import limit.")
+                    f.write(chunk)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        if size == 0:
+            path.unlink(missing_ok=True)
+            raise HTTPException(400, "The upload was empty.")
+        return service.import_vm(path, name).to_dict()
 
     @app.get("/v1/schedules", dependencies=A)
     def schedules():

@@ -7,6 +7,7 @@ import sys
 
 STATE = os.environ["FAKE_LIMA_STATE"]
 LOG = STATE + ".log"
+HOME = os.environ.get("LIMA_HOME", STATE + ".home")
 
 
 def load():
@@ -52,18 +53,37 @@ def main():
             "vmType": flag(rest, "vm-type"),
             "arch": "aarch64",
             "template": template,
+            "dir": os.path.join(HOME, name),
+            "networks": [a.split("=", 1)[1] for a in rest if a.startswith("--network=")],
         }
+        os.makedirs(vms[name]["dir"], exist_ok=True)
+        open(os.path.join(vms[name]["dir"], "lima.yaml"), "w").write("fake\n")
         save(vms)
     elif cmd == "start":
-        vms[rest[-1]]["status"] = "Running"
+        v = vms[rest[-1]]
+        v["status"] = "Running"
+        # First start: Lima downloads the image (basedisk) and makes the VM disk (diffdisk).
+        for f, content in (("basedisk", b"BASE-" + rest[-1].encode()), ("diffdisk", b"DISK-" + rest[-1].encode())):
+            path = os.path.join(v["dir"], f)
+            if not os.path.exists(path):
+                open(path, "wb").write(content)
         save(vms)
     elif cmd == "stop":
         vms[rest[-1]]["status"] = "Stopped"
         save(vms)
     elif cmd == "delete":
-        vms.pop(rest[-1], None)
+        v = vms.pop(rest[-1], None)
+        if v:
+            import shutil
+            shutil.rmtree(v["dir"], ignore_errors=True)
         save(vms)
     elif cmd == "shell":
+        if "-u" in rest:  # run_command as the login user
+            import subprocess
+            p = subprocess.run(["bash", "-s"], input=sys.stdin.read(), capture_output=True, text=True)
+            sys.stdout.write(p.stdout)
+            sys.stderr.write(p.stderr)
+            sys.exit(p.returncode)
         if "bash" in rest:
             script = sys.stdin.read()
             if "homestack-update-ok" in script:
@@ -72,10 +92,18 @@ def main():
                 if os.environ.get("FAKE_REBOOT"):
                     print("homestack-reboot-needed")
                 print("homestack-update-ok")
+            elif "homestack-rekey-ok" in script:
+                with open(STATE + ".rekey", "a") as f:
+                    f.write(rest[1] + "\n")
+                print("homestack-rekey-ok")
             else:
                 with open(STATE + ".bootstrap", "w") as f:
                     f.write(script)
                 print("homestack-bootstrap-ok")
+        elif "sh" in rest and "ss -ltn" in rest[-1]:
+            print('LISTEN 0 4096 0.0.0.0:8080 0.0.0.0:* users:(("node",pid=12,fd=3))')
+            print('LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))')
+            print('LISTEN 0 128 [::]:22 [::]:*')
         elif "sh" in rest:
             # Usage sample: CPU counters grow by 1000 jiffies per call.
             tick_file = STATE + ".ticks"

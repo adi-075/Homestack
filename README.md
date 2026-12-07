@@ -8,19 +8,20 @@
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
   <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-111111">
   <img alt="Apple silicon" src="https://img.shields.io/badge/Apple%20silicon-native-6E8BFF">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f"></a>
+  <img alt="MCP server" src="https://img.shields.io/badge/MCP-server-7B6CFF">
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2ea44f"></a>
 </p>
 
 <p align="center">
-  <b>Turn any Mac into a small private cloud, and manage it from your menu bar.</b><br>
-  A free, open-source, self-hosted <b>Proxmox alternative for macOS</b>: Linux virtual machines on Apple silicon,<br>
-  using Apple Virtualization or QEMU, with schedules, patching and idle auto-stop. A homelab that keeps macOS as macOS.
+  <b>Linux VMs on your Mac in seconds: save them, roll them back, clone them, share them, and let your AI tools drive them.</b><br>
+  A lightweight, self-hosted <b>Proxmox alternative for macOS</b>, made for developers and home labs.<br>
+  Runs on the Mac you're using, or on a spare Mac at home. Apple Virtualization or QEMU, managed from your menu bar.
 </p>
-
 
 <p align="center">
   <a href="docs/INSTALL.md"><b>Install</b></a> ·
   <a href="#features">Features</a> ·
+  <a href="docs/MCP.md">AI tools (MCP)</a> ·
   <a href="docs/SECURITY.md">Security</a> ·
   <a href="docs/TROUBLESHOOTING.md">Troubleshooting</a> ·
   <a href="docs/PROXMOX.md">Coming from Proxmox</a> ·
@@ -35,155 +36,182 @@
 
 ## Project status: please read
 
-Homestack is **early software (v0.5.0, alpha)** made by one developer. Here's exactly where it stands:
+Homestack is **early software (v0.6.0, alpha)** made by one developer. Here's exactly where it stands:
 
 | | |
 |---|---|
-| ✅ **Tested on real hardware** | An 8 GB M1 Mac as host and a second Mac as client, macOS 15+, home Wi-Fi, Ubuntu server VMs on Apple Virtualization |
-| 🧪 **Built and unit-tested, not yet tried on real hardware** | Debian, Fedora, AlmaLinux, CentOS Stream, Arch and openSUSE VMs; desktop VMs; the QEMU engine; patch schedules |
-| 🔜 **Coming soon** | Reaching your host Mac from outside your home (WireGuard and Tailscale modes are built but switched off until they're tested); signed downloads; automatic updates |
-| 📵 **No telemetry** | Homestack sends nothing anywhere. It only talks to your own host Mac and, when you create a VM, downloads the distro's image (via Lima). |
+| ✅ **Tested on real hardware** | An 8 GB M1 Mac as host and a second Mac as client, current macOS, home Wi-Fi, Ubuntu server VMs on Apple Virtualization (v0.5) |
+| 🧪 **New in 0.6, covered by automated tests, not yet tried on real hardware** | Same-Mac setup, snapshots and rollback, clones, .hsvm export/import, shared network, port forwarding, the resource monitor, the MCP server |
+| 🧪 **Built and unit-tested, not yet tried on real hardware** | Debian, Fedora, AlmaLinux, CentOS Stream, Arch and openSUSE VMs; desktop VMs; the QEMU engine; schedules |
+| 🔜 **Coming soon** | Reaching a host Mac from outside your home (WireGuard and Tailscale modes are built but switched off until they're tested); signed downloads; automatic updates |
+| 📵 **No telemetry** | Homestack sends nothing anywhere. It only talks to your own Mac(s) and, when you create a VM, downloads the distro's image (via Lima). |
 | 🧰 **Build from source** | There's no signed download yet ([why](#why-build-from-source)). Building takes one command and about a minute. |
 
 Found a bug? [Open an issue](https://github.com/adi-075/Homestack/issues/new/choose). That's the fastest way to make this better.
 
 ## Why Homestack?
 
-You have a spare Mac sitting idle: a desktop, an older laptop, anything with Apple silicon. You want a **homelab**: a few **Linux VMs** for Docker, dev boxes, k3s, Pi-hole or
-class projects. Your options were to wipe macOS and install Proxmox, or to juggle VM apps and command lines yourself.
+You want **Linux machines you can throw away**: a box to try a risky upgrade, a clean environment for a class
+project, a Postgres + API + worker stack, a place where an AI agent can run commands without touching your Mac.
 
-Homestack is the middle path. The host Mac stays a normal Mac, and you get **one-click Linux VMs**, a native
-**menu bar app**, **SSH and VS Code Remote** access, desktop VMs over **Screen Sharing**, and sensible security
-defaults. No cloud account, no subscription, no telemetry.
+Homestack gives you that on any Apple silicon Mac. One click makes a VM. A snapshot saves it, and a restore takes
+it back in seconds. Clone a set-up VM instead of building it again. Send a whole working system to a friend as one
+file. And with the built-in **MCP server**, Claude Code, Claude Desktop or Cursor can create VMs, run commands and
+deploy with automatic rollback.
 
-**Good for:** self-hosting, homelab beginners, students learning Linux, developers who want throwaway dev
-environments, and anyone with a spare Apple silicon Mac.
+No cloud account, no subscription, no telemetry. Your Mac stays a normal Mac.
 
 ## Features
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="docs/assets/icons/vms.svg" width="28" align="left">&nbsp;<b>One-click VMs</b><br>Pick a size (CPU, memory, disk) and go. Images download automatically the first time.</td>
-<td width="50%" valign="top"><img src="docs/assets/icons/distros.svg" width="28" align="left">&nbsp;<b>Seven distros</b><br>Ubuntu, Debian, Fedora, AlmaLinux, CentOS Stream, Arch and openSUSE, each with its own badge.</td>
+<td width="50%" valign="top"><img src="docs/assets/icons/laptop.svg" width="28" align="left">&nbsp;<b>One Mac is enough</b><br>Run VMs on the Mac you're using. Have a spare Mac mini or old laptop? Make it the host, and use it from your main Mac.</td>
+<td width="50%" valign="top"><img src="docs/assets/icons/vms.svg" width="28" align="left">&nbsp;<b>One-click VMs</b><br>Pick a size and go. Seven distros: Ubuntu, Debian, Fedora, AlmaLinux, CentOS Stream, Arch and openSUSE.</td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/assets/icons/desktop.svg" width="28" align="left">&nbsp;<b>Servers and desktops</b><br>SSH servers, or a light XFCE desktop opened with macOS Screen Sharing.</td>
-<td valign="top"><img src="docs/assets/icons/terminal.svg" width="28" align="left">&nbsp;<b>Engine per VM</b><br>Apple Virtualization (fastest) or QEMU (most flexible), chosen per VM.</td>
+<td valign="top"><img src="docs/assets/icons/snapshot.svg" width="28" align="left">&nbsp;<b>Snapshots</b><br>Save a VM's state before anything risky. They're APFS clones, so they take almost no space until the VM changes.</td>
+<td valign="top"><img src="docs/assets/icons/rollback.svg" width="28" align="left">&nbsp;<b>Deploy and roll back</b><br><code>homestack exec --checkpoint</code> saves first, then runs your deploy. Broken? Restore in seconds. Even restores can be undone.</td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/assets/icons/schedule.svg" width="28" align="left">&nbsp;<b>Schedules</b><br>"Create lab at 9 AM on weekdays", "stop everything at midnight". They run on the host Mac, so your laptop can sleep.</td>
-<td valign="top"><img src="docs/assets/icons/idle.svg" width="28" align="left">&nbsp;<b>Smart idle stop</b><br>Nobody logged in <i>and</i> low CPU for 30 minutes means the VM stops and frees its RAM. Unattended builds keep running.</td>
+<td valign="top"><img src="docs/assets/icons/clone.svg" width="28" align="left">&nbsp;<b>Clones</b><br>Set a VM up once, then clone it as many times as you need. Each clone gets its own name, port and identity.</td>
+<td valign="top"><img src="docs/assets/icons/share.svg" width="28" align="left">&nbsp;<b>Share whole systems</b><br>Export a VM as one <code>.hsvm</code> file. Anyone with Homestack imports it, and it runs with their own keys. <a href="docs/SHARING.md">How →</a></td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/assets/icons/update.svg" width="28" align="left">&nbsp;<b>Patching built in</b><br>Most distros install security updates on their own. One click (or a weekly window) updates any VM.</td>
-<td valign="top"><img src="docs/assets/icons/shield.svg" width="28" align="left">&nbsp;<b>Contained by design</b><br>VMs run as a separate non-admin user, with no shared folders and no open ports. <a href="docs/SECURITY.md">Security model →</a></td>
+<td valign="top"><img src="docs/assets/icons/ai.svg" width="28" align="left">&nbsp;<b>Built for AI tools (MCP)</b><br>A dependency-free MCP server lets Claude Code, Claude Desktop, Cursor and others drive your VMs, with destructive actions flagged. <a href="docs/MCP.md">Set up →</a></td>
+<td valign="top"><img src="docs/assets/icons/monitor.svg" width="28" align="left">&nbsp;<b>Resource monitor</b><br>Live CPU history and memory per VM, the host's memory budget, free disk and snapshot space, in one window.</td>
 </tr>
 <tr>
-<td valign="top"><img src="docs/assets/icons/footprint.svg" width="28" align="left">&nbsp;<b>Tiny footprint</b><br>Everything lives in one hidden user and one app folder, and one command removes it all. <a href="#what-homestack-puts-on-your-macs">Full list →</a></td>
-<td valign="top"><img src="docs/assets/icons/wifi.svg" width="28" align="left">&nbsp;<b>Two menus</b><br>A menu on the Mac you work from and a host menu on the host Mac, plus a <code>homestack</code> command line and an optional web page.</td>
+<td valign="top"><img src="docs/assets/icons/network.svg" width="28" align="left">&nbsp;<b>Networking that stays safe</b><br>VMs on the shared network reach each other by name (<code>lima-db.internal</code>). Your home network stays blocked. Forward any VM port to <code>localhost</code> in one click.</td>
+<td valign="top"><img src="docs/assets/icons/desktop.svg" width="28" align="left">&nbsp;<b>Servers and desktops</b><br>Open servers in Terminal or VS Code, or a light XFCE desktop in macOS Screen Sharing.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/schedule.svg" width="28" align="left">&nbsp;<b>Schedules and backups</b><br>"Snapshot every night at 3", "patch on Sundays", "start lab at 9 on weekdays". Old automatic snapshots are pruned for you.</td>
+<td valign="top"><img src="docs/assets/icons/idle.svg" width="28" align="left">&nbsp;<b>Smart idle stop</b><br>Nobody logged in <i>and</i> low CPU for 30 minutes means the VM stops and frees its RAM. Busy builds keep running.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/shield.svg" width="28" align="left">&nbsp;<b>Contained by design</b><br>VMs run as a separate non-admin user, with no shared folders and no open ports. Imported files are checked before use. <a href="docs/SECURITY.md">Security model →</a></td>
+<td valign="top"><img src="docs/assets/icons/footprint.svg" width="28" align="left">&nbsp;<b>Tiny footprint</b><br>One hidden user, one app folder, and one command removes it all. <a href="#what-homestack-puts-on-your-macs">Full list →</a></td>
 </tr>
 </table>
+
+## For developers
+
+```text
+$ homestack create api --distro ubuntu --cpus 2 --mem 2 --shared-network
+$ homestack create db  --distro debian --mem 1 --shared-network      # api reaches it at lima-db.internal
+$ homestack snapshot api "clean install"
+$ homestack exec api --checkpoint -- 'cd app && git pull && make deploy'
+(checkpoint 3f9a12c0: undo with `homestack restore api 3f9a12c0`)
+$ homestack restore api 3f9a12c0      # roll back in seconds (the current state is saved first)
+$ homestack clone api api-staging
+$ homestack ports api                 # then forward any of them from the menu
+$ homestack export api                # one .hsvm file to share
+```
+
+Or let your AI assistant do it. Ask Claude Code to *"spin up a Debian VM, install Postgres, and roll back if
+the migration fails"*, and it uses the Homestack tools for each step. [MCP setup →](docs/MCP.md)
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    subgraph ClientMac["💻 Client Mac"]
+    subgraph You["💻 The Mac you use"]
       App["Homestack menu"]
-      Term["Terminal · VS Code<br/>Screen Sharing"]
+      Tools["Terminal · VS Code<br/>Screen Sharing · AI tools (MCP)"]
     end
-    subgraph HostMac["🖥️ Host Mac"]
-      Jump["hsjump<br/>(tunnels only)"]
-      Agent["homestack-agent<br/>scheduler · usage tracker<br/>non-admin user"]
-      VMs["VMs<br/>Apple VZ or QEMU (via Lima)"]
-      Host["Host menu · homestack CLI"]
+    subgraph Host["🖥️ Host: the same Mac, or a spare one"]
+      Agent["homestack-agent<br/>snapshots · scheduler · usage<br/>non-admin user"]
+      VMs["Linux VMs<br/>Apple VZ or QEMU (via Lima)"]
     end
-    App -- "SSH over home Wi-Fi" --> Jump --> Agent --> VMs
-    Term -- "SSH" --> Jump --> VMs
-    Host -- "this Mac only" --> Agent
+    App -- "this Mac: directly<br/>other Mac: SSH tunnel" --> Agent --> VMs
+    Tools -- "SSH" --> VMs
 ```
 
-The agent never listens on the network. Your client Mac reaches it through SSH as a locked-down
-jump user that can only open tunnels to the agent and to the VMs. [Architecture →](docs/ARCHITECTURE.md)
+The agent only listens on `127.0.0.1`. On the same Mac, the menu talks to it directly. With a separate host Mac,
+everything goes through SSH as a locked-down jump user that can only open tunnels. [Architecture →](docs/ARCHITECTURE.md)
 
 ## Requirements
 
-| | Host Mac | Client Mac |
-|---|---|---|
-| Hardware | Any Mac, desktop or laptop. Apple silicon recommended (M1 or later), 8 GB+ RAM, 40 GB+ free disk. A laptop host should stay plugged in and awake. | Any Mac |
-| macOS | 13 Ventura or later | 13 Ventura or later |
-| Tools | [Homebrew](https://brew.sh) (the installer offers to install it) | Apple Command Line Tools (`xcode-select --install`) |
-| Network | Same home Wi-Fi/LAN as the client Mac, Remote Login on | |
+| | |
+|---|---|
+| **Mac** | Apple silicon recommended (M1 or later), macOS 13 or later, 8 GB+ RAM, 40 GB+ free disk |
+| **Tools** | Apple Command Line Tools (`xcode-select --install`) and [Homebrew](https://brew.sh) (the installer offers to install it) |
+| **Optional second Mac** | Any Mac on the same home network. It hosts the VMs and should stay plugged in and awake. |
 
 ## Install
 
-The short version (full guide with screenshots-in-words: **[docs/INSTALL.md](docs/INSTALL.md)**):
+The short version (full guide: **[docs/INSTALL.md](docs/INSTALL.md)**):
 
 ```bash
-# 1. On your client Mac
 git clone https://github.com/adi-075/Homestack.git ~/Developer/Homestack
 cd ~/Developer/Homestack/app && ./scripts/bundle.sh --install && open /Applications/Homestack.app
 ```
 
-2. Click the menu bar icon, then **Start the guided tour**. It makes your keys, gives you **one command
-   to paste on the host Mac**, pairs the two Macs, and tests the connection.
+Click the menu bar icon, then **Start the guided tour**. It asks **where your VMs should run**:
 
-On the host Mac that command runs `host/install.sh`, which checks the Mac, installs what's missing
-(Lima, Python, QEMU), sets Homestack up, double-checks everything with a ✓ / ! / ✗ report, and prints a
-pairing code for the tour.
+- **On this Mac:** you get one command (or a button that runs it in Terminal). It installs what's missing and
+  sets Homestack up. Done.
+- **On another Mac:** you get one command to run on that Mac, then the tour pairs the two and tests the connection.
 
 > Keep the folder in `~/Developer`, not on an iCloud-synced Desktop or Documents. The scripts warn you if it is.
 
 ## Using it
 
-- **Client Mac menu:** create, start, stop and delete VMs; open a shell in Terminal or VS Code; view desktop
-  VMs in Screen Sharing; install updates; manage schedules.
-- **Host menu:** install the app on the host Mac too, and it shows a **host menu** with memory and disk use,
-  macOS memory pressure, all VMs, **Stop all**, **Install updates on all**, **Restart agent**, and one-click
-  **Health check / Repair / Update**.
-- **Command line on the host Mac:**
+- **The menu:** create, start, stop, clone and delete VMs; take and restore snapshots; export and import `.hsvm`
+  files; open a shell in Terminal or VS Code; forward ports; view desktop VMs; install updates; manage schedules;
+  open the resource monitor.
+- **AI tools:** Settings → AI tools (MCP) has a copy-paste line for Claude Code, Claude Desktop and Cursor.
+- **Command line** (on the Mac that hosts the VMs):
 
 ```text
 $ alias homestack='sudo -u vmhost -H /Users/vmhost/homestack/venv/bin/homestack'
 $ homestack ls
 NAME            STATUS    DISTRO    KIND     ENGINE  CPU    RAM   DISK  SSH
-web1            Running   ubuntu    server   vz        2     2G    20G  127.0.0.1:60100
-$ homestack top                     # live CPU, memory and who's connected
-$ homestack create lab --distro fedora --cpus 2 --mem 2 --disk 20 [--desktop] [--engine qemu]
-$ homestack update --all --reboot   # patch every running VM
+api             Running   ubuntu    server   vz        2     2G    20G  127.0.0.1:60100
+$ homestack top          # live CPU, memory and who's connected
+$ homestack --help       # everything else
 ```
 
 ## Updating
 
 ```bash
-./update.sh   # run on each Mac: updates that side and keeps your VMs and settings
+cd ~/Developer/Homestack && ./update.sh   # on each Mac you use; keeps your VMs, snapshots and settings
 ```
 
-The menu tells you when the two Macs are on different versions. Automatic updates from GitHub are planned
-([docs/UPDATES.md](docs/UPDATES.md)). Something off? `./host/install.sh --repair` checks everything and fixes
-what it safely can.
+Something off? `./host/install.sh --repair` checks everything and fixes what it safely can.
 
 ## What Homestack puts on your Macs
 
-**Host Mac:** two hidden users (`vmhost` holds the agent and every VM, disk, setting and log; `hsjump` holds one
-key file), plus one startup file at `/Library/LaunchDaemons/dev.homestack.agent.plist`. Nothing goes into
-`/opt`, `/usr/local` or `/etc`, and your own account is never touched.
+**The Mac that hosts VMs:** a hidden non-admin user `vmhost` (holds the agent and every VM, snapshot, export,
+setting and log) and one startup file at `/Library/LaunchDaemons/dev.homestack.agent.plist`. With a separate
+client Mac, there's also a hidden `hsjump` user that holds one key file. Nothing goes into `/opt`,
+`/usr/local` or `/etc`, and your own account is never touched.
 
-**Client Mac:** the app, one folder (`~/Library/Application Support/Homestack`) and two Keychain items. One line in
-`~/.ssh/config` is added only if you turn it on.
+**The Mac you use:** the app, one folder (`~/Library/Application Support/Homestack`) and up to two Keychain items.
+One line in `~/.ssh/config` is added only if you turn it on.
 
-**Removing it:** `sudo ./host/uninstall-host.sh` on the host Mac, and **Settings → Remove Homestack from this Mac**
-on the client Mac.
+**Removing it:** `sudo ./host/uninstall-host.sh`, and **Settings → Remove Homestack from this Mac**.
 
 ## Why build from source?
 
 Apps downloaded from the internet must be signed with an Apple **Developer ID** and **notarized** to open
 normally. That needs a paid Apple Developer Program membership, which this project doesn't have yet. An app you
-build yourself on your own Mac isn't affected, so building from source is the smooth path for now. Signed,
-notarized downloads are on the roadmap.
+build yourself on your own Mac isn't affected, so building from source is the smooth path for now.
 
 ## FAQ
 
+<details><summary><b>Do I need two Macs?</b></summary>
+No. Most people run VMs on the Mac they use. A second Mac is handy if you want VMs to keep running while your laptop sleeps.
+</details>
+<details><summary><b>Are snapshots "save states" with memory?</b></summary>
+Not yet. Snapshots save the VM's disk, so a running VM restarts briefly while one is taken or restored. Your files,
+installed packages and settings all come back exactly. Saving memory state too is on the roadmap.
+</details>
+<details><summary><b>Is it safe to import a .hsvm file from someone else?</b></summary>
+Homestack checks the file before using it: only a disk and a small settings file are allowed, disks that point at
+other files are refused, and the VM gets your own SSH key and this Mac's limits. The VM itself is still someone
+else's system, so only import files from people you trust. <a href="docs/SHARING.md">Details →</a>
+</details>
 <details><summary><b>Apple Virtualization or QEMU?</b></summary>
 Apple Virtualization unless you need something only QEMU does. It's faster and lighter.
 </details>
@@ -194,32 +222,25 @@ switched on once they're tested.
 <details><summary><b>Windows or macOS guests?</b></summary>
 Not yet. Linux only for now.
 </details>
-<details><summary><b>Which distros update themselves?</b></summary>
-Ubuntu, Debian, Fedora, AlmaLinux and CentOS Stream. Arch and openSUSE update with <b>Install updates</b> or a patch schedule.
-</details>
-<details><summary><b>Why does a VM need 10-20 GB of disk?</b></summary>
-It doesn't use that much right away. Disks are thin: a fresh Ubuntu server uses about 2-3 GB, and the size you pick is
-a ceiling. The budget counts ceilings so VMs can never fill your Mac.
-</details>
 <details><summary><b>Is this affiliated with Apple, Proxmox or any distro?</b></summary>
 No. See <a href="THIRD_PARTY_NOTICES.md">trademarks and third-party notices</a>.
 </details>
 
 ## Roadmap
 
+- [x] Same-Mac setup, snapshots, rollback, clones, `.hsvm` sharing, MCP server, resource monitor (0.6)
 - [ ] Remote access: WireGuard and Tailscale modes (built, being tested)
-- [ ] Signed and notarized downloads + Homebrew cask
-- [ ] Automatic updates from GitHub ([plan](docs/UPDATES.md))
-- [ ] Snapshots and "reset to fresh"
-- [ ] Templates (Docker, k3s, dev boxes)
+- [ ] Memory save states (pause and resume exactly where you left off)
+- [ ] Templates (Docker, k3s, Postgres, dev boxes)
 - [ ] Backups to an external drive
+- [ ] Signed and notarized downloads + Homebrew cask
 
 ## How Homestack is made
 
 Homestack is designed, tested and maintained by [Aditya](https://github.com/adi-075) (adi-075).
 Much of the code and documentation was written with help from **[Claude](https://claude.ai)**, Anthropic's AI
-assistant. Commits it helped with are marked `Co-authored-by: Claude`. Every change is reviewed and tested on real
-Macs before it's released, and the [project status](#project-status-please-read) table says exactly what has and hasn't been tested.
+assistant. Commits it helped with are marked `Co-authored-by: Claude`. Every change is reviewed and tested before
+it's released, and the [project status](#project-status-please-read) table says exactly what has and hasn't been tested.
 
 ## Contributing and support
 
@@ -230,8 +251,10 @@ using it in [Discussions](https://github.com/adi-075/Homestack/discussions). For
 
 ## License and trademarks
 
-Homestack is [MIT licensed](LICENSE). It runs on other open-source projects, listed with their licenses in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Homestack is free and open source under the [GNU AGPL v3](LICENSE). Using it on your own Macs is free, always.
+If you want to ship it inside a product or run a modified version as a service without sharing your changes,
+a commercial license is available: see [COMMERCIAL.md](COMMERCIAL.md). Versions 0.5.0 and earlier were MIT licensed.
+Homestack runs on other open-source projects, listed with their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Apple, Mac and macOS are trademarks of Apple Inc., registered in the U.S. and other countries and
 regions. Proxmox is a trademark of Proxmox Server Solutions GmbH. Linux is a registered trademark of Linus Torvalds.

@@ -71,3 +71,34 @@ You need the Command Line Tools from macOS 13 or later. Run `softwareupdate --li
 
 **The build is slow or files appear on my other Mac**
 The project is in an iCloud-synced folder. Move it to `~/Developer`.
+
+## Snapshots, clones and sharing
+
+**"Not enough free space to take a snapshot"**
+Homestack keeps free space for macOS. Delete old snapshots (VM ⋯ → Snapshots…) or exports, or free up disk.
+
+**Snapshots use more space than expected**
+They're APFS clones: free at first, then they grow as the VM changes. Old automatic snapshots are pruned
+(`max_snapshots` per VM). If your disk isn't APFS, snapshots are full copies.
+
+**Import says "This VM uses a QEMU disk"**
+The VM was exported from a QEMU VM. Install QEMU (`brew install qemu`) and keep `qemu` in the agent's `engines`.
+
+**Import says "made for x86_64"**
+VMs made on an Intel Mac can't run with Apple Virtualization on Apple silicon.
+
+## AI tools (MCP)
+
+**"Can't find Homestack"**
+Finish the guided tour first. If macOS asked whether `security` may use the Keychain, click **Always Allow**,
+then restart your AI app.
+
+**Long tasks say "still running"**
+That's normal: creating, cloning and exporting can take minutes. The assistant can check with `get_job`.
+
+## Same-Mac setups
+
+**The tour says "Not installed yet"**
+Wait for the installer in Terminal to print Done, then click **Check again**. If it failed, run
+`./host/install.sh --repair` in your Homestack folder.
+

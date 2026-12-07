@@ -42,13 +42,18 @@ flowchart LR
 | **Lima plain mode** | No shared folders, no automatic port forwarding. VMs can't see your Mac's files. |
 | **Desktop screens** | The VNC server listens on `127.0.0.1` *inside* the VM, with a random password. You only reach it through SSH as the VM user. |
 | **Budgets** | Memory, disk and free-space limits, plus automatic stopping of the least recently used idle VM under memory pressure, keep VMs from starving or filling up macOS. |
-| **Inside each VM** | Key-only SSH, root login off, `ufw` firewall, automatic security updates, and traffic to private networks (your LAN) blocked by default. |
+| **Inside each VM** | Key-only SSH, root login off, an `nftables` firewall, automatic security updates, and traffic to private networks (your LAN) blocked by default. |
+| **Same-Mac setups** | No jump user, no Remote Login needed. The menu talks to the agent on `127.0.0.1` with a key kept in your Keychain. |
+| **Shared network** | Opt-in per VM. VMs on it reach each other on a private subnet; your home network stays blocked. |
+| **Imported VMs (.hsvm)** | Checked before use: only three plain files allowed, no links or paths; disks may not reference other files; the sender's Lima settings are ignored; your own SSH key replaces theirs. See [SHARING.md](SHARING.md). |
+| **Snapshots and exports** | Stored inside `vmhost`'s home (mode 700), counted against free-space limits, pruned automatically. |
+| **MCP server** | Runs as you, only over stdin/stdout (never opens a port), and marks destructive tools so AI apps ask before using them. |
 
 ## What a stolen token can do
 
-Someone with your token **and** your SSH key **and** a way onto your network could create,
-stop or delete VMs within your limits. They still can't run commands on the host Mac, read
-your files, change limits, or add their own SSH key. Re-run the guided tour to rotate
+Someone with your token **and** your SSH key **and** a way onto your network could manage your VMs within your
+limits: create, stop, delete, snapshot, export them, and run commands *inside* them. They still can't run commands
+on the host Mac, read your Mac's files, change limits, or add their own SSH key to the host. Re-run the guided tour to rotate
 everything, or rotate just the token on the host Mac:
 
 ```bash
@@ -58,10 +63,13 @@ sudo launchctl kickstart -k system/dev.homestack.agent
 
 ## Known limits (honest list)
 
-- **LAN blocking lives inside the VM** (`ufw`). Root inside a compromised VM can turn it off.
+- **LAN blocking lives inside the VM** (`nftables`). Root inside a compromised VM can turn it off.
   For a hard wall, also isolate the host Mac on your router (guest network or VLAN).
 - **VMs can reach the internet.** That's on purpose (apt, git, Docker).
 - **Inside a VM, the login user has passwordless sudo.** Treat VMs as disposable.
+- **AI tools can do whatever the tools allow.** An assistant with the Homestack MCP server can run commands in
+  your VMs and delete them. Keep your MCP app's approval prompts on for destructive tools.
+- **Exports contain the whole VM disk.** Anything inside a VM (keys, `.env` files, data) goes with the file.
 - **The WireGuard server on the host Mac runs as root** (that's how macOS network
   interfaces work). It's small, widely audited, and only accepts your client Mac's key.
 - **The Homestack SSH key on your client Mac has no passphrase** so the app can connect on its

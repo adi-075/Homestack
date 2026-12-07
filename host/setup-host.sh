@@ -69,8 +69,8 @@ case "$PUBKEY" in
 esac
 printf '%s' "$TOKEN_HASH" | grep -Eq '^[0-9a-f]{64}$' || die "--token-hash must be 64 hex characters (from the guided tour)."
 [ -z "$HOST_TOKEN_HASH" ] || printf '%s' "$HOST_TOKEN_HASH" | grep -Eq '^[0-9a-f]{64}$' || die "--host-token-hash must be 64 hex characters."
-case "$MODE" in home|wireguard|tailscale) ;; *) die "--mode must be home, wireguard or tailscale." ;; esac
-if [ "$MODE" != home ] && [ "${HOMESTACK_EXPERIMENTAL_REMOTE:-0}" != 1 ]; then
+case "$MODE" in local|home|wireguard|tailscale) ;; *) die "--mode must be local, home, wireguard or tailscale." ;; esac
+if [ "$MODE" != home ] && [ "$MODE" != local ] && [ "${HOMESTACK_EXPERIMENTAL_REMOTE:-0}" != 1 ]; then
   die "Remote access ($MODE) is coming soon. This version supports --mode home (home Wi-Fi)."
 fi
 if [ "$MODE" = wireguard ]; then
@@ -101,7 +101,7 @@ if [ "$MODE" = wireguard ]; then
     || die "wg-quick needs a newer bash. As your normal user run: brew install bash"
 fi
 
-if ! systemsetup -getremotelogin 2>/dev/null | grep -qi ': on'; then
+if [ "$MODE" != local ] && ! systemsetup -getremotelogin 2>/dev/null | grep -qi ': on'; then
   warn "Remote Login looks off. Turn it on: System Settings > General > Sharing > Remote Login."
 fi
 
@@ -122,12 +122,14 @@ make_user() {  # name, full name, shell
 make_user "$VMHOST" "Homestack VM host" /bin/zsh
 # A real shell is required: macOS refuses SSH for accounts whose shell isn't in
 # /etc/shells. Commands are still blocked by the forced command on its key line.
+if [ "$MODE" != local ]; then  # same-Mac setups need no jump user and no Remote Login
 make_user "$JUMP" "Homestack jump" /bin/sh
 run dscl . -create "/Users/$JUMP" UserShell /bin/sh
 if dscl . -read /Groups/com.apple.access_ssh >/dev/null 2>&1; then
   # Remote Login is limited to certain users; allow the jump user (not vmhost).
   run dseditgroup -o edit -a "$JUMP" -t user com.apple.access_ssh
   say "Allowed $JUMP to use Remote Login"
+fi
 fi
 
 # ---- 3: agent install (inside vmhost's home) ----------------------------------------
@@ -158,6 +160,7 @@ if [ "$DRY" = 0 ]; then
 fi
 
 # ---- 5a: jump user: tunnels only (rules live on the key line) ------------------------
+if [ "$MODE" != local ]; then
 say "Locking down $JUMP (tunnels only)"
 JHOME="/Users/$JUMP"
 run mkdir -p "$JHOME/.ssh"
@@ -169,6 +172,7 @@ fi
 run chown -R root:wheel "$JHOME/.ssh"
 run chmod 755 "$JHOME/.ssh"
 run chmod 644 "$JHOME/.ssh/authorized_keys"
+fi
 
 # ---- 5b: agent LaunchDaemon -----------------------------------------------------------
 say "Installing LaunchDaemon (runs the agent as $VMHOST at boot)"
@@ -268,6 +272,17 @@ fi
 
 say "Checking the setup"
 run sudo -u "$VMHOST" -H "$PREFIX/venv/bin/homestack-agent" doctor || true
+
+if [ "$MODE" = local ]; then
+  cat <<EOF
+
+Done! Homestack runs VMs on this Mac. Open the Homestack menu at the top right of your screen.
+
+Tip: to use the command line from your account, add this alias to ~/.zshrc:
+  alias homestack='sudo -u $VMHOST -H $PREFIX/venv/bin/homestack'
+EOF
+  exit 0
+fi
 
 # ---- 7: pairing code -----------------------------------------------------------------------
 HOSTKEY="$(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null || true)"

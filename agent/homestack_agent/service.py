@@ -9,9 +9,15 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
+import json
+import platform
 import secrets
 import shutil
 import string
+from datetime import datetime
+from pathlib import Path
+
+from . import __version__, disks
 
 from .config import Config
 from .distros import DEFAULT_DISTRO, DISTROS, catalog
@@ -39,6 +45,7 @@ class Job:
     error: str | None = None
     created: float = field(default_factory=time.time)
     finished: float | None = None
+    result: dict | None = None  # e.g. command output, snapshot id, export file
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -77,7 +84,9 @@ class Service:
             with lock:
                 job.state = "running"
                 try:
-                    fn()
+                    out = fn()
+                    if isinstance(out, dict):
+                        job.result = out
                     job.state = "done"
                     audit.info("%s %s ok (source=%s job=%s)", action, vm, source, job.id)
                 except Exception as e:  # noqa: BLE001 - report every failure to the client
@@ -124,6 +133,9 @@ class Service:
             d["last_update"] = meta.get("last_update")
             d["engine"] = v.vm_type or meta.get("engine", "")
             d["ssh_user"] = self.cfg.vm_user
+            d["network"] = meta.get("network", "isolated")
+            d["snapshots"] = len(meta.get("snapshots", []))
+            d.pop("dir", None)  # internal path, not for clients
             u = self.usage.get(v.name)
             d["usage"] = u.to_dict() if (u and v.status == "Running") else None
             out.append(d)
@@ -181,7 +193,8 @@ class Service:
             raise ServiceError("macOS on the host Mac is critically low on memory. Stop a VM first.", 409)
 
     def create_vm(self, name: str, cpus: int, memory_gib: float, disk_gib: int, source: str = "api",
-                  kind: str = "server", engine: str | None = None, distro: str = DEFAULT_DISTRO) -> Job:
+                  kind: str = "server", engine: str | None = None, distro: str = DEFAULT_DISTRO,
+                  shared_network: bool = False) -> Job:
         engine = engine or self.cfg.vm_type
         self.check_create(name, cpus, memory_gib, disk_gib, kind, engine, distro)
         self._check_pressure()
@@ -208,13 +221,16 @@ class Service:
                 vnc_password = "".join(secrets.choice(alphabet) for _ in range(8))  # VNC allows 8 chars max
             # Reserve the port before the slow work starts.
             self.store.set_vm_meta(name, ssh_port=port, created=time.time(), last_active=time.time(),
-                                   kind=kind, engine=engine, vnc_password=vnc_password, distro=distro)
+                                   kind=kind, engine=engine, vnc_password=vnc_password, distro=distro,
+                                   network="shared" if shared_network else "isolated")
 
         def work():
             try:
-                self.lima.create(name, cpus, memory_gib, disk_gib, port, engine, DISTROS[distro].template)
+                self.lima.create(name, cpus, memory_gib, disk_gib, port, engine, DISTROS[distro].template,
+                                 shared_network=shared_network)
                 self.lima.start(name)
-                self.lima.bootstrap(name, desktop=(kind == "desktop"), vnc_password=vnc_password)
+                self.lima.bootstrap(name, desktop=(kind == "desktop"), vnc_password=vnc_password,
+                                    shared_network=shared_network)
             except LimaError:
                 # Clean up half-made VMs so the name and port are free again.
                 try:
@@ -276,6 +292,7 @@ class Service:
             self.lima.delete(name)
             self.store.drop_vm(name)
             self.usage.forget(name)
+            shutil.rmtree(self._snap_root(name), ignore_errors=True)
 
         return self._submit("delete", name, work, source)
 
@@ -318,6 +335,9 @@ class Service:
             "free_disk_gib": round(free, 1),
             "vms": len(vms),
             "running": sum(1 for v in vms if v.status == "Running"),
+            "snapshots_gib": disks.allocated_gib(self.cfg.state_dir / "snapshots")
+            if (self.cfg.state_dir / "snapshots").exists() else 0.0,
+            "exports_gib": disks.allocated_gib(self._exports_dir()) if self._exports_dir().exists() else 0.0,
         }
 
     # -- usage, idle auto-stop, memory pressure ---------------------------------------
@@ -387,3 +407,325 @@ class Service:
     def set_keep_awake(self, name: str, keep: bool) -> None:
         self._require(name)
         self.store.set_vm_meta(name, keep_awake=keep)
+
+    # -- folders --------------------------------------------------------------------------
+    def _instance_dir(self, vm: VMInfo) -> Path:
+        if vm.dir:
+            return Path(vm.dir)
+        import os
+        return Path(os.environ.get("LIMA_HOME", "~/.lima")).expanduser() / vm.name
+
+    def _snap_root(self, name: str) -> Path:
+        return self.cfg.state_dir / "snapshots" / name
+
+    def _exports_dir(self) -> Path:
+        return self.cfg.state_dir / "exports"
+
+    def _imports_dir(self) -> Path:
+        return self.cfg.state_dir / "imports"
+
+    def _free_gib(self) -> float:
+        return shutil.disk_usage(self.cfg.state_dir).free / 1024**3
+
+    def _need_free_space(self, why: str) -> None:
+        if self._free_gib() < self.cfg.limits.min_free_disk_gib + 2:
+            raise ServiceError(f"Not enough free space on the host Mac to {why}. "
+                               f"Homestack keeps {self.cfg.limits.min_free_disk_gib} GiB free for macOS.", 409)
+
+    def _while_stopped(self, name: str, fn):
+        """Disk copies need a stopped VM. Stop it, run fn, start it again if it was running."""
+        vm = self.lima.get(name)
+        was_running = bool(vm and vm.status == "Running")
+        if was_running:
+            self.lima.stop(name)
+        try:
+            return fn()
+        finally:
+            if was_running:
+                self.lima.start(name)
+                self.usage.reset(name)
+
+    # -- snapshots ------------------------------------------------------------------------
+    def snapshots(self, name: str) -> list[dict]:
+        self._require(name)
+        return sorted(self.store.vm_meta(name).get("snapshots", []), key=lambda s: s["created"], reverse=True)
+
+    def _snapshot_now(self, name: str, label: str, auto: bool, keep: str | None = None) -> dict:
+        """Copy the VM's disk into a snapshot. The VM must be stopped and its lock held."""
+        vm = self.lima.get(name)
+        if vm is None:
+            raise ServiceError(f"No VM named '{name}'.", 404)
+        sid = uuid.uuid4().hex[:8]
+        folder = self._snap_root(name) / sid
+        disks.cow_copy(self._instance_dir(vm) / "diffdisk", folder / "diffdisk")
+        snap = {"id": sid, "label": label[:80], "created": time.time(), "auto": auto,
+                "size_gib": disks.allocated_gib(folder)}
+        snaps = self.store.vm_meta(name).get("snapshots", []) + [snap]
+        # Keep the newest max_snapshots; drop automatic ones first.
+        while len(snaps) > self.cfg.limits.max_snapshots:
+            pool = [x for x in snaps if x["auto"] and x["id"] not in (sid, keep)] or \
+                   [x for x in snaps if x["id"] not in (sid, keep)]
+            if not pool:
+                break
+            old = min(pool, key=lambda x: x["created"])
+            snaps.remove(old)
+            shutil.rmtree(self._snap_root(name) / old["id"], ignore_errors=True)
+        self.store.set_vm_meta(name, snapshots=snaps)
+        return snap
+
+    def snapshot_vm(self, name: str, label: str = "", source: str = "api", auto: bool = False) -> Job:
+        self._require(name)
+        self._need_free_space("take a snapshot")
+        label = label.strip() or datetime.now().strftime("Snapshot %b %d %H:%M")
+
+        def work():
+            return self._while_stopped(name, lambda: self._snapshot_now(name, label, auto))
+
+        return self._submit("snapshot", name, work, source)
+
+    def _find_snapshot(self, name: str, sid: str) -> dict:
+        if not (len(sid) == 8 and all(c in "0123456789abcdef" for c in sid)):
+            raise ServiceError("Invalid snapshot id.", 400)
+        snap = next((x for x in self.store.vm_meta(name).get("snapshots", []) if x["id"] == sid), None)
+        if snap is None or not (self._snap_root(name) / sid / "diffdisk").exists():
+            raise ServiceError("No such snapshot.", 404)
+        return snap
+
+    def restore_snapshot(self, name: str, sid: str, source: str = "api") -> Job:
+        vm = self._require(name)
+        snap = self._find_snapshot(name, sid)
+        self._need_free_space("restore a snapshot")
+
+        def restore():
+            # Safety net: save the current state first, so a restore can be undone too.
+            self._snapshot_now(name, f"Before restoring '{snap['label']}'", auto=True, keep=sid)
+            target = self._instance_dir(vm) / "diffdisk"
+            target.unlink(missing_ok=True)
+            disks.cow_copy(self._snap_root(name) / sid / "diffdisk", target)
+            return {"restored": sid}
+
+        return self._submit("restore", name, lambda: self._while_stopped(name, restore), source)
+
+    def delete_snapshot(self, name: str, sid: str) -> None:
+        self._require(name)
+        self._find_snapshot(name, sid)
+        with self._vm_lock(name):
+            snaps = [x for x in self.store.vm_meta(name).get("snapshots", []) if x["id"] != sid]
+            shutil.rmtree(self._snap_root(name) / sid, ignore_errors=True)
+            self.store.set_vm_meta(name, snapshots=snaps)
+
+    # -- clone ----------------------------------------------------------------------------
+    def _reserve(self, name: str, disk_gib: float) -> int:
+        """Checks for a new VM name; returns a free SSH port. Call with _create_lock held."""
+        if not valid_name(name):
+            raise ServiceError("Name must be lowercase letters, numbers and dashes (max 32).")
+        existing = self.lima.list()
+        if any(v.name == name for v in existing) or self.store.vm_meta(name):
+            raise ServiceError(f"A VM named '{name}' already exists.", 409)
+        if len(existing) >= self.cfg.limits.max_vms:
+            raise ServiceError(f"VM limit reached ({self.cfg.limits.max_vms}).", 409)
+        free = [p for p in self.cfg.ssh_ports() if p not in self.store.used_ports()]
+        if not free:
+            raise ServiceError("No free SSH ports left in the pool.", 409)
+        self._check_disk_room(int(round(disk_gib)))
+        return free[0]
+
+    def clone_vm(self, src: str, dst: str, source: str = "api") -> Job:
+        vm = self._require(src)
+        meta = self.store.vm_meta(src)
+        if not meta:
+            raise ServiceError(f"'{src}' wasn't made by Homestack, so it can't be cloned.", 409)
+        with self._create_lock:
+            port = self._reserve(dst, vm.disk_gib)
+            keep = {k: meta[k] for k in ("kind", "engine", "distro", "vnc_password", "network") if k in meta}
+            self.store.set_vm_meta(dst, ssh_port=port, created=time.time(), last_active=time.time(),
+                                   cloned_from=src, **keep)
+
+        def work():
+            with self._vm_lock(src):
+                try:
+                    def copy():
+                        self.lima.create(dst, vm.cpus, vm.memory_gib, int(round(vm.disk_gib)), port,
+                                         meta.get("engine") or vm.vm_type or self.cfg.vm_type,
+                                         DISTROS[meta.get("distro", DEFAULT_DISTRO)].template,
+                                         shared_network=meta.get("network") == "shared")
+                        new = self.lima.get(dst)
+                        disks.adopt_disks(self._instance_dir(vm), self._instance_dir(new))
+                    self._while_stopped(src, copy)
+                except Exception:
+                    try:
+                        self.lima.delete(dst)
+                    except LimaError:
+                        pass
+                    self.store.drop_vm(dst)
+                    raise
+            return {"vm": dst}
+
+        return self._submit("clone", dst, work, source)
+
+    # -- export / import -------------------------------------------------------------------
+    def export_vm(self, name: str, source: str = "api") -> Job:
+        vm = self._require(name)
+        meta = self.store.vm_meta(name)
+        if not meta:
+            raise ServiceError(f"'{name}' wasn't made by Homestack, so it can't be exported.", 409)
+        self._need_free_space("export a VM")
+
+        def work():
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            staging = self._exports_dir() / f".staging-{uuid.uuid4().hex[:8]}"
+            out = self._exports_dir() / f"{name}-{stamp}.hsvm"
+            try:
+                def copy():
+                    for f in ("basedisk", "diffdisk"):
+                        disks.cow_copy(self._instance_dir(vm) / f, staging / f)
+                self._while_stopped(name, copy)
+                info = {
+                    "format": disks.HSVM_FORMAT, "homestack": __version__, "name": name,
+                    "exported": time.time(), "distro": meta.get("distro", DEFAULT_DISTRO),
+                    "kind": meta.get("kind", "server"), "engine": meta.get("engine") or vm.vm_type,
+                    "network": meta.get("network", "isolated"), "cpus": vm.cpus,
+                    "memory_gib": vm.memory_gib, "disk_gib": int(round(vm.disk_gib)),
+                    "arch": vm.arch, "vnc_password": meta.get("vnc_password", ""),
+                }
+                (staging / "homestack.json").write_text(json.dumps(info, indent=2))
+                disks.pack(staging, out)
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
+            # Keep the newest five exports.
+            files = sorted(self._exports_dir().glob("*.hsvm"), key=lambda p: p.stat().st_mtime)
+            for old in files[:-5]:
+                old.unlink(missing_ok=True)
+            return {"file": out.name, "size_gib": round(out.stat().st_size / 1024**3, 2)}
+
+        return self._submit("export", name, work, source)
+
+    def exports(self) -> list[dict]:
+        d = self._exports_dir()
+        if not d.exists():
+            return []
+        return [{"file": p.name, "size_gib": round(p.stat().st_size / 1024**3, 2), "created": p.stat().st_mtime}
+                for p in sorted(d.glob("*.hsvm"), key=lambda p: p.stat().st_mtime, reverse=True)]
+
+    def export_path(self, file: str) -> Path:
+        if not disks.NAME_RE.match(file):
+            raise ServiceError("Invalid file name.", 400)
+        p = self._exports_dir() / file
+        if not p.is_file():
+            raise ServiceError("No such export.", 404)
+        return p
+
+    def delete_export(self, file: str) -> None:
+        self.export_path(file).unlink()
+
+    def new_upload_path(self) -> Path:
+        d = self._imports_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        os_chmod(d)
+        return d / f"upload-{uuid.uuid4().hex[:12]}.hsvm"
+
+    def import_vm(self, upload: Path, name: str, source: str = "api") -> Job:
+        """Make a new VM from a .hsvm file. Only the disks are used; settings are
+        re-checked against this host's limits, and the VM gets this host's SSH key."""
+        lim = self.cfg.limits
+        try:
+            with self._create_lock:
+                port = self._reserve(name, lim.min_disk_gib)
+                self.store.set_vm_meta(name, ssh_port=port, created=time.time(), last_active=time.time(),
+                                       importing=True)
+        except ServiceError:
+            upload.unlink(missing_ok=True)
+            raise
+        staging = upload.with_suffix(".d")
+
+        def work():
+            created = False
+            try:
+                pkg = disks.inspect_package(upload)
+                m = pkg["meta"]
+                distro = m.get("distro") if m.get("distro") in DISTROS else None
+                if distro is None or distro not in self.cfg.distros:
+                    raise ServiceError("This VM's distro isn't available on this host.")
+                kind = m.get("kind") if m.get("kind") in ("server", "desktop") else "server"
+                engine = m.get("engine") if m.get("engine") in self.cfg.engines else self.cfg.vm_type
+                cpus = min(max(int(m.get("cpus", 1)), 1), lim.max_cpus)
+                mem = min(max(float(m.get("memory_gib", 1)), lim.min_memory_gib), lim.max_memory_gib)
+                mem = round(mem * 2) / 2
+                disk_gib = int(m.get("disk_gib", 0))
+                if not (lim.min_disk_gib <= disk_gib <= lim.max_disk_gib):
+                    raise ServiceError(f"This VM's disk ({disk_gib} GiB) is over this host's limit "
+                                       f"({lim.max_disk_gib} GiB).")
+                host_arch = {"arm64": "aarch64", "x86_64": "x86_64", "amd64": "x86_64"}.get(
+                    platform.machine().lower(), platform.machine().lower())
+                if m.get("arch") and m["arch"] != host_arch and engine == "vz":
+                    raise ServiceError(f"This VM was made for {m['arch']} and can't run on this Mac.")
+                self._check_disk_room(disk_gib)
+                disks.unpack(upload, staging)
+                upload.unlink(missing_ok=True)
+                disks.check_disks(staging, lim.max_disk_gib)
+                if engine == "vz" and disks.is_qcow2(staging / "diffdisk"):
+                    raise ServiceError("This VM uses a QEMU disk. Turn on the QEMU engine to import it.")
+                vnc = str(m.get("vnc_password", ""))
+                vnc = vnc if (kind == "desktop" and vnc.isalnum() and len(vnc) == 8) else ""
+                self.lima.create(name, cpus, mem, disk_gib, port, engine, DISTROS[distro].template,
+                                 shared_network=m.get("network") == "shared")
+                created = True
+                disks.adopt_disks(staging, self._instance_dir(self.lima.get(name)))
+                shutil.rmtree(staging, ignore_errors=True)
+                self.lima.start(name)
+                self.lima.rekey(name)
+                self.store.set_vm_meta(name, kind=kind, engine=engine, distro=distro, vnc_password=vnc,
+                                       network=m.get("network", "isolated"), imported=time.time(),
+                                       importing=False, last_active=time.time())
+                return {"vm": name}
+            except Exception as e:
+                if created:
+                    try:
+                        self.lima.delete(name)
+                    except LimaError:
+                        pass
+                self.store.drop_vm(name)
+                if isinstance(e, disks.DiskError):
+                    raise ServiceError(str(e)) from e
+                raise
+            finally:
+                upload.unlink(missing_ok=True)
+                shutil.rmtree(staging, ignore_errors=True)
+
+        return self._submit("import", name, work, source)
+
+    # -- run commands, ports ------------------------------------------------------------
+    def exec_vm(self, name: str, command: str, checkpoint: bool = False, timeout: int = 600,
+                source: str = "api") -> Job:
+        """Run a command in the VM as the login user. checkpoint=True takes a snapshot first,
+        so a bad deploy can be rolled back with restore_snapshot."""
+        vm = self._require(name)
+        if vm.status != "Running":
+            raise ServiceError(f"Start '{name}' first.", 409)
+        if not command.strip():
+            raise ServiceError("The command is empty.")
+        timeout = max(5, min(int(timeout), 3600))
+        if checkpoint:
+            self._need_free_space("take a checkpoint")
+
+        def work():
+            snap = None
+            if checkpoint:
+                label = "Checkpoint: " + " ".join(command.split())[:60]
+                snap = self._while_stopped(name, lambda: self._snapshot_now(name, label, auto=True))
+            out = self.lima.run_command(name, command, timeout=timeout)
+            self.store.set_vm_meta(name, last_active=time.time())
+            return {**out, "checkpoint": snap["id"] if snap else None}
+
+        return self._submit("exec", name, work, source)
+
+    def ports(self, name: str) -> list[dict]:
+        vm = self._require(name)
+        if vm.status != "Running":
+            return []
+        return self.lima.listening_ports(name)
+
+
+def os_chmod(path: Path) -> None:
+    import os
+    os.chmod(path, 0o700)

@@ -7,6 +7,7 @@ set -euo pipefail
 VM_USER="@@VM_USER@@"
 AUTHORIZED_KEY="@@AUTHORIZED_KEY@@"
 BLOCK_LAN="@@BLOCK_LAN@@"
+SHARED_NET="@@SHARED_NET@@"   # on the private network shared by Homestack VMs
 DESKTOP="@@DESKTOP@@"
 VNC_PASSWORD="@@VNC_PASSWORD@@"
 
@@ -69,12 +70,18 @@ mkdir -p /etc/homestack
   echo '    meta l4proto { icmp, ipv6-icmp } accept'
   echo '    udp dport { 68, 546 } accept'
   echo '    tcp dport 22 accept'
+  if [ "$SHARED_NET" = "true" ]; then
+    echo '    ip saddr 192.168.104.0/24 accept'
+  fi
   echo '  }'
   if [ "$BLOCK_LAN" = "true" ]; then
     echo '  chain output {'
     echo '    type filter hook output priority 0; policy accept;'
     echo '    ct state established,related accept'
     echo '    ip daddr 192.168.5.0/24 accept'
+    if [ "$SHARED_NET" = "true" ]; then
+      echo '    ip daddr 192.168.104.0/24 accept'
+    fi
     echo '    ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 } drop'
     echo '    ip6 daddr fc00::/7 drop'
     echo '  }'
