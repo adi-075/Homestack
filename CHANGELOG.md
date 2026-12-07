@@ -14,6 +14,10 @@ and versions follow [Semantic Versioning](https://semver.org).
 ### Changed
 - Docs make clear that a second Mac is optional.
 
+### Fixed
+- "Slow down." while creating a VM: the menu now checks only the job every 2 seconds (full refresh every 6),
+  the agent allows more requests per minute, and a rate-limit reply is retried quietly instead of shown.
+
 ## [0.6.0] - 2026-12-07
 
 Homestack for developers.

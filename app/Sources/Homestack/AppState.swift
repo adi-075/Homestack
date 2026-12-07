@@ -243,8 +243,17 @@ final class AppState: ObservableObject {
     func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
+            var tick = 0
             while let self, !Task.isCancelled {
-                await self.refresh()
+                // While jobs run, check just the jobs every 2 s and do a full refresh every 6 s,
+                // so a long create doesn't flood the agent (it rate-limits to protect itself).
+                if self.pending.isEmpty || tick % 3 == 0 {
+                    await self.refresh()
+                } else if let client = self.client {
+                    await self.updatePending(client)
+                    if self.pending.isEmpty { await self.refresh() }  // a job just finished
+                }
+                tick += 1
                 // Fast while jobs run, slow while the menu is open, stop otherwise.
                 if !self.pending.isEmpty {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -277,7 +286,7 @@ final class AppState: ObservableObject {
             await updatePending(client)
             lastError = nil
         } catch let e as APIError {
-            lastError = e.message
+            if !e.isThrottled { lastError = e.message }  // throttled: quietly retry on the next tick
         } catch {
             if isHost {
                 hostReachable = false
@@ -309,7 +318,7 @@ final class AppState: ObservableObject {
         return "Can't reach the host Mac (\(sshError)). Retrying…"
     }
 
-    private func updatePending(_ client: APIClient) async {
+    func updatePending(_ client: APIClient) async {
         for (name, job) in pending {
             guard let j = try? await client.job(job.id) else { continue }
             if j.isFinished {
