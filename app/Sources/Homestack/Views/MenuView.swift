@@ -37,8 +37,24 @@ struct MenuView: View {
         }
         .padding(12)
         .frame(width: 360)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(FitWindowToContent(trigger: layoutKey))
         .onAppear { state.menuOpened() }
         .onDisappear { state.menuClosed() }
+    }
+
+    /// Changes whenever something that affects the menu's height changes.
+    private var layoutKey: Int {
+        var h = Hasher()
+        h.combine(state.vms.map(\.name))
+        h.combine(state.pending.map { "\($0.key):\($0.value.step ?? "")" }.sorted())
+        h.combine(state.lastError)
+        h.combine(state.jobFailure)
+        h.combine(state.versionMismatch)
+        h.combine(state.busy)
+        h.combine(state.update?.latest)
+        h.combine(state.isOnline)
+        return h.finalize()
     }
 
     // MARK: pieces
