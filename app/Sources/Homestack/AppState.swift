@@ -644,7 +644,10 @@ final class AppState: ObservableObject {
 
     private func rdpLocalPort(_ vm: VM) -> Int { 13389 + max(0, vm.sshPort - 60100) % 100 }
 
-    /// FreeRDP, logged in by Homestack: the password goes through a pipe, never the command line.
+    /// FreeRDP, logged in by Homestack. All arguments, the password included, go through a pipe
+    /// (`/args-from:stdin`), so the password is never on the command line where `ps` could show it.
+    /// (`/from-stdin` doesn't work here: it only reads a password when the server asks, and xrdp
+    /// never asks, so its own login box appeared instead.)
     /// The certificate check is skipped because the connection already runs inside Homestack's
     /// SSH tunnel to the VM's 127.0.0.1, which is what proves who's on the other end.
     private func openWithFreeRDP(_ vm: VM, bin: String, user: String, password: String, remotePort: Int) async throws {
@@ -657,8 +660,9 @@ final class AppState: ObservableObject {
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
-        p.arguments = ["/v:127.0.0.1:\(local)", "/u:\(user)", "/from-stdin", "/cert:ignore",
-                       "/dynamic-resolution", "/gfx", "+clipboard", "+auto-reconnect", "/title:\(vm.name) · Homestack"]
+        p.arguments = ["/args-from:stdin"]
+        let args = ["/v:127.0.0.1:\(local)", "/u:\(user)", "/p:\(password)", "/cert:ignore",
+                    "/dynamic-resolution", "/gfx", "+clipboard", "+auto-reconnect", "/title:\(vm.name) · Homestack"]
         let input = Pipe()
         p.standardInput = input
         p.standardOutput = FileHandle.nullDevice
@@ -668,8 +672,15 @@ final class AppState: ObservableObject {
         }
         try p.run()
         ChildProcesses.shared.add(p)
-        input.fileHandleForWriting.write(Data((password + "\n").utf8))
+        input.fileHandleForWriting.write(Data((args.joined(separator: "\n") + "\n").utf8))
         try? input.fileHandleForWriting.close()
+        // If FreeRDP quits right away (too old for /args-from, or it can't connect), don't leave you
+        // with nothing: open the screen in Screen Sharing instead.
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        if !p.isRunning && p.terminationStatus != 0 {
+            lastError = "FreeRDP couldn't open \(vm.name) (try: brew upgrade freerdp). Opened Screen Sharing instead."
+            await openDesktop(vm, useVNC: true)
+        }
     }
 
     /// Windows App or Jump Desktop: open a .rdp file (no password in it) and copy the password,
