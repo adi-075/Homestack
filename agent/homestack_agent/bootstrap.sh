@@ -13,6 +13,7 @@ DESKTOP_STYLE="@@DESKTOP_STYLE@@"   # xfce | mate | lxqt | kde
 VNC_PASSWORD="@@VNC_PASSWORD@@"
 
 export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1  # Ubuntu's needrestart: no prompts or chatter during setup
 
 # ---- which family is this? -----------------------------------------------------
 # shellcheck source=/dev/null
@@ -179,6 +180,15 @@ if [ "$DESKTOP" = "true" ]; then
     command -v vncpasswd >/dev/null 2>&1 || command -v tigervncpasswd >/dev/null 2>&1 \
       || pkg_install tigervnc-tools || true
   fi
+  # Newer KDE Plasma ships its X11 session as a separate package (Ubuntu 25.10+, Fedora 42+).
+  # Screen sharing (VNC) needs that X11 session.
+  if [ "$DESKTOP_STYLE" = kde ] && ! command -v startplasma-x11 >/dev/null 2>&1; then
+    case "$FAMILY" in
+      debian) pkg_install plasma-session-x11 kwin-x11 || pkg_install plasma-session-x11 || true ;;
+      fedora) pkg_install plasma-workspace-x11 kwin-x11 || true ;;
+      arch) pkg_install plasma-x11-session kwin-x11 || true ;;
+    esac
+  fi
   case "$DESKTOP_STYLE" in
     xfce) SESSION="$(command -v startxfce4 || true)" ;;
     mate) SESSION="$(command -v mate-session || true)" ;;
@@ -186,7 +196,11 @@ if [ "$DESKTOP" = "true" ]; then
     kde)  SESSION="$(command -v startplasma-x11 || command -v startkde || true)" ;;
   esac
   if [ -z "${SESSION:-}" ]; then
-    echo "homestack: the $DESKTOP_STYLE desktop installed, but its start command is missing" >&2
+    if [ "$DESKTOP_STYLE" = kde ]; then
+      echo "homestack: this distro's KDE Plasma has no X11 session, which screen sharing needs. Pick XFCE, MATE or LXQt" >&2
+    else
+      echo "homestack: the $DESKTOP_STYLE desktop installed, but its start command is missing" >&2
+    fi
     exit 1
   fi
   XVNC="$(command -v Xvnc || command -v Xtigervnc || echo /usr/bin/Xvnc)"

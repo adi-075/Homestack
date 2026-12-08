@@ -973,3 +973,11 @@ def test_vm_list_shows_folder_only_with_owner(client):
     assert "folder" not in c.get("/v1/vms").json()["vms"][0]
     object.__setattr__(svc.cfg, "owner_user", "adi")
     assert c.get("/v1/vms").json()["vms"][0]["folder"].endswith("/f1")
+
+
+def test_error_messages_drop_needrestart_noise():
+    from homestack_agent.lima import _is_noise
+    assert _is_noise("No containers need to be restarted.")
+    assert _is_noise("Running kernel seems to be up-to-date (ABI upgrades are not detected).")
+    assert _is_noise("No VM guests are running outdated hypervisor (qemu) binaries on this host.")
+    assert not _is_noise("homestack: the kde desktop installed, but its start command is missing")
