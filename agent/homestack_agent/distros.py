@@ -21,6 +21,7 @@ class Distro:
     color: str  # badge colour (hex)
     auto_updates: bool  # security updates install themselves
     apple_silicon: bool = True  # boots on Apple Silicon Macs (Lima's Arch image doesn't, as of Lima 2)
+    image: str = ""  # official cloud image downloaded by Homestack (images.SOURCES) instead of a Lima template
 
 
 DISTROS: dict[str, Distro] = {
@@ -33,6 +34,8 @@ DISTROS: dict[str, Distro] = {
         Distro("centos", "CentOS Stream", "centos-stream", "rhel", False, "C", "#9C27B0", True),
         Distro("arch", "Arch Linux", "archlinux", "arch", True, "Ar", "#1793D1", False, apple_silicon=False),
         Distro("opensuse", "openSUSE Leap", "opensuse", "suse", False, "S", "#73BA25", False),
+        # Kali's official generic cloud image (Lima has no Kali template). Rolling: no auto-updates.
+        Distro("kali", "Kali Linux", "debian", "debian", True, "K", "#367BF0", False, image="kali"),
     ]
 }
 

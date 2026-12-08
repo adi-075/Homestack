@@ -6,6 +6,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **Kali Linux** as a built-in distro, server or desktop, from Kali's official ARM64 cloud image (downloaded
+  once over HTTPS and checked against Kali's published SHA256SUMS).
+- Disk image import also takes `.tar.xz` / `.tar.gz` cloud images (one disk inside), as Kali, Debian and Google ship them.
 - **Show in Finder** for VMs on the Mac that runs them. Read-only, and only each VM's own folder.
 - **Desktop VMs open by themselves** in Screen Sharing when they finish setting up.
 - **Hostnames:** set a VM's hostname when you create it, or change it later (VM ⋯ → Change hostname…). It stays after restarts.
@@ -56,6 +59,8 @@ and versions follow [Semantic Versioning](https://semver.org).
   it stopped) before Screen Sharing opens. Before, only the local end of the connection was checked.
 - KDE Plasma desktops failed on Ubuntu 26.04 (and Fedora 42+), whose Plasma no longer installs the X11
   session that screen sharing needs. Homestack now adds it.
+- The menu left an empty see-through area below itself after it got shorter (a VM deleted, a message closed).
+  It now always fits its content.
 - Error messages skip Ubuntu's "needrestart" chatter and show Homestack's own explanation first.
 - Relaunching Homestack while a VM was being made hid the job, so the VM looked ready while it was still
   installing. The menu now picks running jobs back up.

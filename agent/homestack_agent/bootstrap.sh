@@ -125,12 +125,16 @@ systemctl daemon-reload
 systemctl enable --now homestack-firewall.service
 
 # ---- 4. automatic security updates -----------------------------------------------------
-case "$FAMILY" in
-  debian)
+case "$FAMILY:${ID:-}" in
+  debian:kali)
+    # Kali is a rolling release: updating unattended can break tools mid-engagement. Use Update.
+    echo "homestack: Kali updates with Homestack's Update button or schedule, not on its own"
+    ;;
+  debian:*)
     pkg_install unattended-upgrades
     dpkg-reconfigure -f noninteractive unattended-upgrades || true
     ;;
-  fedora|rhel)
+  fedora:*|rhel:*)
     pkg_install dnf-automatic 2>/dev/null || pkg_install dnf5-plugin-automatic 2>/dev/null || true
     for f in /etc/dnf/automatic.conf /etc/dnf/dnf5-plugins/automatic.conf; do
       [ -f "$f" ] && sed -i 's/^apply_updates *=.*/apply_updates = yes/' "$f"
@@ -159,7 +163,9 @@ if [ "$DESKTOP" = "true" ]; then
     *) VNC_PKGS="" ;;
   esac
   case "$FAMILY:$DESKTOP_STYLE" in
-    debian:xfce) DESK_PKGS="xfce4 xfce4-terminal" ;;
+    debian:xfce)
+      if [ "${ID:-}" = kali ]; then DESK_PKGS="kali-desktop-xfce xfce4-terminal"  # Kali's own look and menus
+      else DESK_PKGS="xfce4 xfce4-terminal"; fi ;;
     debian:mate) DESK_PKGS="mate-desktop-environment-core mate-terminal" ;;
     debian:lxqt) DESK_PKGS="lxqt-core qterminal" ;;
     debian:kde)  DESK_PKGS="kde-plasma-desktop konsole" ;;

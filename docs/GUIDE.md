@@ -35,6 +35,21 @@ Only on Macs with **16 GB+ memory and 8+ cores** (not a plain M1). Desktops are 
 3. When it's ready, **Screen Sharing opens by itself** and logs you in. Later, use the **screen button**
    (or VM **⋯** → **View screen**).
 
+## Kali Linux
+
+**New VM** → **Kali Linux**. Homestack downloads Kali's official ARM64 cloud image (about 220 MB, once),
+checks it against Kali's published checksum, and sets it up like any other VM. As a desktop it uses Kali's
+own XFCE look.
+
+The cloud image is minimal, so Kali's tools aren't preinstalled. Add them inside the VM:
+
+```bash
+sudo apt update && sudo apt install -y kali-linux-default   # the usual toolset (several GB)
+```
+
+Kali is a rolling release, so it doesn't update itself: use VM **⋯** → **Install updates**, or an update schedule.
+Take a snapshot first if you're mid-project.
+
 ## Snapshots (save and undo)
 
 - **Save:** VM **⋯** → **Take snapshot**. Do this before anything risky.

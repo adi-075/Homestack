@@ -717,7 +717,7 @@ def test_auto_and_fixed_limits_in_config(tmp_path, monkeypatch):
 
 
 def test_arch_hidden_on_apple_silicon(client, monkeypatch):
-    from homestack_agent import distros, service as S
+    from homestack_agent import distros
     c, svc = client
     monkeypatch.setattr(distros, "on_apple_silicon", lambda: True)
     assert "arch" not in {d["id"] for d in svc.limits()["distros"]}
@@ -914,9 +914,8 @@ def test_bad_hostnames_refused(client, bad):
 
 
 def test_jobs_report_their_step(client, monkeypatch):
-    import threading
     c, svc = client
-    seen, gate = [], threading.Event()
+    seen = []
     real = svc.lima.bootstrap
 
     def slow_bootstrap(*a, **k):
@@ -981,3 +980,69 @@ def test_error_messages_drop_needrestart_noise():
     assert _is_noise("Running kernel seems to be up-to-date (ABI upgrades are not detected).")
     assert _is_noise("No VM guests are running outdated hypervisor (qemu) binaries on this host.")
     assert not _is_noise("homestack: the kde desktop installed, but its start command is missing")
+
+
+# -- Kali Linux (official cloud image, downloaded and verified) ---------------------------------------
+def _tar_xz(path, members):
+    import io
+    import tarfile
+    with tarfile.open(path, "w:xz") as tf:
+        for n, d in members:
+            ti = tarfile.TarInfo(n)
+            ti.size = len(d)
+            tf.addfile(ti, io.BytesIO(d))
+    return path
+
+
+def test_kali_vm(client, env, monkeypatch, tmp_path):
+    from homestack_agent import images
+    c, svc = client
+    monkeypatch.setattr("platform.machine", lambda: "arm64")
+    _fake_qemu_img(monkeypatch, "raw")
+    tarball = _tar_xz(tmp_path / "kali-linux-2026.3-cloud-genericcloud-arm64.tar.xz",
+                      [("disk.raw", b"\0" * 2048 + b"BOOTAA64EFI" + b"kali")])
+    monkeypatch.setattr(images, "fetch", lambda src, arch, cache, progress=None: tarball)
+    assert "kali" in {d["id"] for d in c.get("/v1/limits").json()["distros"]}
+    r = c.post("/v1/vms", json={"name": "kali1", "cpus": 2, "memory_gib": 2, "disk_gib": 20, "distro": "kali"})
+    j = wait_job(c, None, r.json()["id"])
+    assert j["state"] == "done", j
+    vm = c.get("/v1/vms").json()["vms"][0]
+    assert vm["distro"] == "kali"
+    assert 'VM_USER="dev"' in (env["tmp"] / "lima.json.bootstrap").read_text()
+    assert tarball.exists()  # the cached download is kept for the next VM
+
+
+def test_image_download_must_match_checksum(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    from homestack_agent import images
+    with pytest.raises(images.ImageError, match="HTTPS"):
+        images._get("http://kali.download/x")  # never plain HTTP
+    blob = b"real image"
+    sums = f"{hashlib.sha256(b'other').hexdigest()}  kali-linux-2026.3-cloud-genericcloud-arm64.tar.xz\n"
+
+    class Resp(io.BytesIO):
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+    monkeypatch.setattr(images, "_get", lambda url, timeout=60: Resp(sums.encode() if url.endswith("SHA256SUMS") else blob))
+    with pytest.raises(images.ImageError, match="checksum"):
+        images.fetch("kali", "aarch64", tmp_path / "cache")
+    assert not list((tmp_path / "cache").iterdir())  # nothing half-downloaded left behind
+    sums = f"{hashlib.sha256(blob).hexdigest()}  kali-linux-2026.3-cloud-genericcloud-arm64.tar.xz\n"
+    assert images.fetch("kali", "aarch64", tmp_path / "cache").read_bytes() == blob
+
+
+@pytest.mark.parametrize("members,expect", [
+    ([("../evil.raw", b"x")], "unexpected item"),
+    ([("/etc/evil.raw", b"x")], "unexpected item"),
+    ([("a.raw", b"x"), ("b.raw", b"y")], "exactly one disk"),
+    ([("notes.txt", b"x")], "exactly one disk"),
+])
+def test_tarball_images_are_checked(tmp_path, members, expect):
+    from homestack_agent import disks
+    t = _tar_xz(tmp_path / "x.tar.xz", members)
+    with pytest.raises(disks.DiskError, match=expect):
+        disks.extract_tar_disk(t, tmp_path / "out", 10**9)
+    assert disks.image_ext("debian-13-genericcloud-arm64.tar.xz") == ".tar.xz"

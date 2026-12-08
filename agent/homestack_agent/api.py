@@ -369,7 +369,7 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
     async def import_image(request: Request, name: str, filename: str, cpus: int = 2, memory_gib: float = 2.0,
                            disk_gib: int = 20, engine: Literal["vz", "qemu"] | None = None,
                            shared_network: bool = False):
-        """Upload a standard disk image (.qcow2 .img .raw .vmdk .vdi .vhdx .vhd .ova) as the raw body."""
+        """Upload a disk image (.qcow2 .img .raw .vmdk .vdi .vhdx .vhd .ova .tar.xz .tar.gz) as the raw body."""
         if not valid_name(name):
             raise HTTPException(400, "Invalid VM name.")
         try:
