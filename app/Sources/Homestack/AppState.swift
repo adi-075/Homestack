@@ -482,7 +482,10 @@ final class AppState: ObservableObject {
 
     /// Opens a desktop VM in Screen Sharing. The VNC server only listens inside the VM;
     /// we reach it with an SSH port forward through the same jump host.
-    func openDesktop(_ vm: VM) async {
+    /// Opens a desktop VM's screen: Remote Desktop when it can (FreeRDP logs in by itself and the
+    /// desktop follows the window size; Windows App or Jump Desktop with the password copied), else
+    /// macOS Screen Sharing (VNC). `useVNC` forces Screen Sharing.
+    func openDesktop(_ vm: VM, useVNC: Bool = false) async {
         guard let client else { return }
         do {
             busy = "Opening \(vm.name)'s screen…"
@@ -498,6 +501,16 @@ final class AppState: ObservableObject {
                 return
             }
             await updateSSHConfig()
+            if !useVNC, info.rdp == true, let user = info.user, let rdpPort = info.rdpPort {
+                if let bin = RDPClient.freerdpPath {
+                    try await openWithFreeRDP(vm, bin: bin, user: user, password: info.vncPassword, remotePort: rdpPort)
+                    return
+                }
+                if let app = RDPClient.rdpFileApp {
+                    try await openWithRDPApp(vm, app: app, user: user, password: info.vncPassword, remotePort: rdpPort)
+                    return
+                }
+            }
             let localPort = 15900 + max(0, vm.sshPort - 60100) % 100
             if desktopTunnels[vm.name]?.isRunning != true {
                 let p = Process()
@@ -531,6 +544,77 @@ final class AppState: ObservableObject {
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    /// An SSH tunnel from this Mac's 127.0.0.1:localPort to 127.0.0.1:remotePort inside the VM.
+    private func vmTunnel(_ vm: VM, key: String, localPort: Int, remotePort: Int) async throws -> Bool {
+        if desktopTunnels[key]?.isRunning != true {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+            var args: [String] = []
+            if isHost || mode != .custom { args += ["-F", SSHConfig.managedFile.path] }
+            args += ["-N", "-T", "-o", "BatchMode=yes", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=20",
+                     "-L", "127.0.0.1:\(localPort):127.0.0.1:\(remotePort)", "--", vm.hostAlias]
+            p.arguments = args
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            ChildProcesses.shared.add(p)
+            desktopTunnels[key] = p
+        }
+        for _ in 0..<30 {
+            if await Reach.canConnect(host: "127.0.0.1", port: UInt16(localPort), timeout: 0.5) { return true }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        closeDesktop(key)
+        return false
+    }
+
+    private func rdpLocalPort(_ vm: VM) -> Int { 13389 + max(0, vm.sshPort - 60100) % 100 }
+
+    /// FreeRDP, logged in by Homestack: the password goes through a pipe, never the command line.
+    /// The certificate check is skipped because the connection already runs inside Homestack's
+    /// SSH tunnel to the VM's 127.0.0.1, which is what proves who's on the other end.
+    private func openWithFreeRDP(_ vm: VM, bin: String, user: String, password: String, remotePort: Int) async throws {
+        let key = "rdp:\(vm.name)"
+        let local = rdpLocalPort(vm)
+        guard try await vmTunnel(vm, key: key, localPort: local, remotePort: remotePort) else {
+            lastError = "Couldn't connect to \(vm.name)'s Remote Desktop. Trying Screen Sharing instead."
+            await openDesktop(vm, useVNC: true)
+            return
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: bin)
+        p.arguments = ["/v:127.0.0.1:\(local)", "/u:\(user)", "/from-stdin", "/cert:ignore",
+                       "/dynamic-resolution", "/gfx", "+clipboard", "+auto-reconnect", "/title:\(vm.name) · Homestack"]
+        let input = Pipe()
+        p.standardInput = input
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        p.terminationHandler = { [weak self] _ in
+            Task { @MainActor in self?.closeDesktop(key) }  // window closed: drop the tunnel too
+        }
+        try p.run()
+        ChildProcesses.shared.add(p)
+        input.fileHandleForWriting.write(Data((password + "\n").utf8))
+        try? input.fileHandleForWriting.close()
+    }
+
+    /// Windows App or Jump Desktop: open a .rdp file (no password in it) and copy the password,
+    /// which the app asks for once and can remember.
+    private func openWithRDPApp(_ vm: VM, app: URL, user: String, password: String, remotePort: Int) async throws {
+        let local = rdpLocalPort(vm)
+        guard try await vmTunnel(vm, key: "rdp:\(vm.name)", localPort: local, remotePort: remotePort) else {
+            await openDesktop(vm, useVNC: true)
+            return
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(vm.name).rdp")
+        try RDPClient.rdpFile(port: local, user: user).write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(password, forType: .string)
+        NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        lastError = "\(vm.name)'s password is copied. Paste it when \(app.deletingPathExtension().lastPathComponent) asks."
     }
 
     /// Opens a QEMU VM's own screen in Screen Sharing: what a monitor plugged into it would show,

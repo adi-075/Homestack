@@ -110,6 +110,10 @@ struct VMRowView: View {
             Button("Install updates and restart if needed") { Task { await state.update(vm, reboot: true) } }
                 .disabled(!vm.isRunning)
             Divider()
+            if vm.isDesktop {
+                Button("View screen with Screen Sharing") { Task { await state.openDesktop(vm, useVNC: true) } }
+                    .disabled(!vm.isRunning)
+            }
             if vm.engine == "qemu" {
                 Button("View VM screen (from power-on)") { Task { await state.openConsole(vm) } }
                     .disabled(!vm.isRunning && job == nil)  // also while it boots: shows where it's stuck

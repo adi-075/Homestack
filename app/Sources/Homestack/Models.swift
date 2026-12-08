@@ -77,6 +77,9 @@ struct DesktopInfo: Codable {
     let vncPassword: String
     var ready: Bool? = nil       // the screen is really up inside the VM (newer agents)
     var settingUp: Bool? = nil   // still being created or updated
+    var rdp: Bool? = nil         // Remote Desktop is up too (smoother, resizes with the window)
+    var rdpPort: Int? = nil
+    var user: String? = nil      // the VM user to log in as
 }
 
 struct Job: Codable, Identifiable, Hashable {

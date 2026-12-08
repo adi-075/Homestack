@@ -157,8 +157,8 @@ esac
 if [ "$DESKTOP" = "true" ]; then
   # Desktop and screen-sharing packages in one go: one dependency solve, one download pass.
   case "$FAMILY" in
-    debian) VNC_PKGS="dbus-x11 x11-xserver-utils tigervnc-standalone-server tigervnc-common fonts-dejavu" ;;
-    fedora) VNC_PKGS="tigervnc-server dbus-x11" ;;
+    debian) VNC_PKGS="dbus-x11 x11-xserver-utils tigervnc-standalone-server tigervnc-common fonts-dejavu xrdp xorgxrdp" ;;
+    fedora) VNC_PKGS="tigervnc-server dbus-x11 xrdp xorgxrdp" ;;
     arch) VNC_PKGS="tigervnc" ;;
     *) VNC_PKGS="" ;;
   esac
@@ -226,7 +226,7 @@ After=network.target
 
 [Service]
 User=$VM_USER
-ExecStart=$XVNC :1 -localhost -rfbport 5901 -geometry 1920x1080 -depth 24 -SecurityTypes VncAuth -PasswordFile /home/$VM_USER/.vnc/passwd -AlwaysShared
+ExecStart=$XVNC :1 -localhost -rfbport 5901 -geometry 1920x1200 -depth 24 -SecurityTypes VncAuth -PasswordFile /home/$VM_USER/.vnc/passwd -AlwaysShared
 Restart=on-failure
 
 [Install]
@@ -252,6 +252,29 @@ WantedBy=multi-user.target
 EOF2
   systemctl daemon-reload
   systemctl enable --now homestack-vnc.service homestack-desktop.service
+
+  # Remote Desktop (RDP): smoother than VNC and resizes to your window. Only on 127.0.0.1, so it's
+  # reachable through Homestack's SSH tunnel and nothing else. Same per-VM password as the screen.
+  if [ -f /etc/xrdp/xrdp.ini ]; then
+    sed -i -E 's|^port=.*|port=tcp://127.0.0.1:3389|' /etc/xrdp/xrdp.ini
+    printf '%s:%s\n' "$VM_USER" "$VNC_PASSWORD" | chpasswd
+    printf 'exec dbus-launch --exit-with-session %s\n' "$SESSION" > "/home/$VM_USER/.xsession"
+    chown "$VM_USER:$(id -gn "$VM_USER")" "/home/$VM_USER/.xsession"
+    chmod 644 "/home/$VM_USER/.xsession"
+    # Debian/Ubuntu: let xrdp read its TLS key.
+    getent group ssl-cert >/dev/null 2>&1 && usermod -aG ssl-cert xrdp 2>/dev/null || true
+    # Desktops over RDP otherwise ask for an admin password to "create a color managed device".
+    if [ -d /etc/polkit-1/rules.d ]; then
+      cat > /etc/polkit-1/rules.d/45-homestack-rdp.rules <<'EOF2'
+polkit.addRule(function(action, subject) {
+  if (action.id.indexOf("org.freedesktop.color-manager.") === 0) { return polkit.Result.YES; }
+});
+EOF2
+    fi
+    systemctl enable xrdp-sesman.service >/dev/null 2>&1 || true
+    systemctl enable xrdp.service >/dev/null 2>&1 || true
+    systemctl restart xrdp-sesman.service xrdp.service 2>/dev/null || systemctl restart xrdp.service || true
+  fi
 fi
 
 # Back to normal, careful package installs for everyday updates.
