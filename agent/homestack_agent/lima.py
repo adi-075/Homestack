@@ -50,6 +50,13 @@ def _gib(value) -> float:
         return 0.0
 
 
+def _is_noise(line: str) -> bool:
+    """Ubuntu's needrestart status notes, which aren't errors."""
+    l = line.strip()
+    return (l.startswith("No ") and ("outdated" in l or "need to be restarted" in l)) \
+        or l.startswith("Running kernel seems to be up-to-date")
+
+
 class Lima:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -85,10 +92,10 @@ class Lima:
             raise LimaError(f"limactl {args[0]} timed out after {timeout}s") from e
         if proc.returncode != 0:
             # Keep the tail only; Lima logs can be long.
-            # needrestart's "No ... outdated ..." notes aren't errors; drop them and blank lines.
             lines = [ln for ln in (proc.stderr or proc.stdout).strip().splitlines()
-                     if ln.strip() and not (ln.startswith("No ") and "outdated" in ln)]
-            tail = lines[-5:]
+                     if ln.strip() and not _is_noise(ln)]
+            ours = [ln for ln in lines if ln.lstrip().startswith("homestack:")]
+            tail = ours[-2:] if ours else lines[-5:]  # our own message says it best
             raise LimaError(f"limactl {args[0]} failed: " + " | ".join(tail))
         return proc.stdout
 

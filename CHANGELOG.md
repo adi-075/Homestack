@@ -54,6 +54,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 - **Faster menu:** it asks the host Mac for everything at once (one round trip instead of five).
 - "Couldn't reach the screen": the agent now checks the screen is really up inside the VM (and restarts it if
   it stopped) before Screen Sharing opens. Before, only the local end of the connection was checked.
+- KDE Plasma desktops failed on Ubuntu 26.04 (and Fedora 42+), whose Plasma no longer installs the X11
+  session that screen sharing needs. Homestack now adds it.
+- Error messages skip Ubuntu's "needrestart" chatter and show Homestack's own explanation first.
 - Relaunching Homestack while a VM was being made hid the job, so the VM looked ready while it was still
   installing. The menu now picks running jobs back up.
 - Snapshots, restore, clones and `.hsvm` export now work with Lima 2.1+, which keeps a VM's disk in one file
