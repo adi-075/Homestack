@@ -613,7 +613,7 @@ final class AppState: ObservableObject {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(password, forType: .string)
-        NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        _ = try await NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
         lastError = "\(vm.name)'s password is copied. Paste it when \(app.deletingPathExtension().lastPathComponent) asks."
     }
 

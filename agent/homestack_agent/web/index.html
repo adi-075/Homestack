@@ -3,49 +3,109 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>Homestack</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header>
-    <h1>Homestack</h1>
-    <span id="host" class="muted"></span>
-    <button id="logout" class="link" hidden>Forget token</button>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1>Homestack</h1>
+        <p id="subtitle" class="muted small">VMs on your Mac</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="live" class="live" title="Live updates"><span class="dot"></span><span id="live-text">Live</span></span>
+      <button id="logout" class="ghost small" hidden>Lock</button>
+    </div>
   </header>
 
-  <section id="login" hidden>
-    <p>Paste your Homestack token. It stays in this browser tab only.</p>
-    <form id="login-form">
-      <input id="token" type="password" autocomplete="off" placeholder="hs_..." required>
-      <button>Unlock</button>
+  <section id="login" class="card narrow" hidden>
+    <h2>Unlock</h2>
+    <p class="muted">Open the dashboard from the Homestack menu (⋯ → Web dashboard) and you won't need this.
+      Or paste your Homestack token. It stays in this tab only.</p>
+    <form id="login-form" class="row">
+      <input id="token" type="password" autocomplete="off" placeholder="hs_…" required aria-label="Token">
+      <button class="primary">Unlock</button>
     </form>
   </section>
 
   <main id="main" hidden>
-    <table>
-      <thead>
-        <tr><th>Name</th><th>Status</th><th>Type</th><th>Size</th><th>CPU</th><th></th></tr>
-      </thead>
-      <tbody id="vms"></tbody>
-    </table>
-    <p id="empty" class="muted" hidden>No VMs yet. Create one below.</p>
+    <section class="stats" aria-label="This Mac">
+      <div class="stat"><span class="label">Running</span><span id="s-running" class="value">–</span></div>
+      <div class="stat"><span class="label">Memory in use</span><span id="s-mem" class="value">–</span>
+        <span class="bar" id="s-mem-wrap"><span id="s-mem-bar"></span></span></div>
+      <div class="stat"><span class="label">Free disk</span><span id="s-disk" class="value">–</span></div>
+      <div class="stat"><span class="label">Snapshots &amp; exports</span><span id="s-snap" class="value">–</span></div>
+    </section>
 
-    <h2>New VM</h2>
-    <form id="create" class="grid">
-      <label>Name <input name="name" required pattern="[a-z][a-z0-9-]{0,31}" placeholder="web1"></label>
-      <label>Kind
-        <select name="kind"><option value="server">Server (SSH)</option><option value="desktop">Desktop (screen)</option></select>
-      </label>
-      <label>Engine <select name="engine" id="engine"></select></label>
-      <label>CPUs <input name="cpus" type="number" min="1" value="2" required></label>
-      <label>Memory (GB) <input name="memory_gib" type="number" min="0.5" step="0.5" value="2" required></label>
-      <label>Disk (GB) <input name="disk_gib" type="number" min="5" step="5" value="20" required></label>
-      <button>Create</button>
-    </form>
-    <p id="msg" class="muted"></p>
+    <section class="section">
+      <div class="section-head">
+        <h2>Virtual machines</h2>
+        <div class="row gap">
+          <button id="update-all" class="ghost small">Install updates on all running</button>
+          <button id="new-vm" class="primary small">New VM</button>
+        </div>
+      </div>
+      <div id="vms" class="vms"></div>
+      <div id="empty" class="empty" hidden>
+        <p>No VMs yet.</p>
+        <button id="new-vm-2" class="primary">Create your first VM</button>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>Activity</h2>
+      <ul id="jobs" class="jobs"></ul>
+      <p id="jobs-empty" class="muted small" hidden>Nothing yet.</p>
+    </section>
+
+    <section class="section" id="schedules-section" hidden>
+      <h2>Schedules</h2>
+      <ul id="schedules" class="jobs"></ul>
+    </section>
   </main>
 
-  <footer class="muted">Homestack is reachable only through your SSH tunnel.</footer>
+  <dialog id="create-dialog">
+    <form id="create" method="dialog" class="form">
+      <h2>New VM</h2>
+      <label>Name <input name="name" required pattern="[a-z][a-z0-9-]{0,31}" placeholder="web1" autocomplete="off"></label>
+      <label>Distro <select name="distro" id="distro"></select></label>
+      <div class="seg" role="radiogroup" aria-label="Kind">
+        <label><input type="radio" name="kind" value="server" checked> Server</label>
+        <label id="kind-desktop-label"><input type="radio" name="kind" value="desktop"> Desktop</label>
+      </div>
+      <p id="desktop-note" class="muted small" hidden></p>
+      <label id="style-row" hidden>Desktop <select name="desktop" id="desktop-style"></select></label>
+      <div class="sizes" role="radiogroup" aria-label="Size">
+        <button type="button" data-size="1,1,10">Small<br><span>1 CPU · 1 GB</span></button>
+        <button type="button" data-size="2,2,20" class="on">Medium<br><span>2 CPU · 2 GB</span></button>
+        <button type="button" data-size="4,4,40">Large<br><span>4 CPU · 4 GB</span></button>
+      </div>
+      <div class="grid3">
+        <label>CPUs <input name="cpus" type="number" min="1" value="2" required></label>
+        <label>Memory (GB) <input name="memory_gib" type="number" min="0.5" step="0.5" value="2" required></label>
+        <label>Disk (GB) <input name="disk_gib" type="number" min="5" step="5" value="20" required></label>
+      </div>
+      <details>
+        <summary>More options</summary>
+        <label>Engine <select name="engine" id="engine"></select></label>
+        <label>Hostname <input name="hostname" placeholder="optional, like web1.home.arpa" autocomplete="off"></label>
+        <label class="check"><input type="checkbox" name="shared_network"> Shared network (VMs can reach each other)</label>
+      </details>
+      <p id="create-hint" class="muted small"></p>
+      <div class="row end gap">
+        <button type="button" id="create-cancel" class="ghost">Cancel</button>
+        <button id="create-go" class="primary">Create VM</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <footer class="muted small">Reachable only through your Mac's SSH tunnel. Nothing here is on your network.</footer>
   <script src="/app.js"></script>
 </body>
 </html>

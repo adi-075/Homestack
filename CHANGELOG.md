@@ -6,6 +6,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **A new web dashboard:** host stats, a card per VM with its distro, live CPU graph and memory, progress while
+  VMs are made (including downloads), a full New VM form (distros, desktops, hostname, sizes), snapshots,
+  updates, keep-awake, recent activity with error reasons, and schedules. Light and dark, no frameworks.
 - **Remote Desktop for desktop VMs:** with FreeRDP installed (`brew install freerdp`), desktops open over RDP,
   already logged in: smoother than VNC, no tearing, and the desktop resizes to your window. Falls back to
   Windows App or Jump Desktop, then Screen Sharing. VNC's screen is now 16:10 to match Mac screens.
