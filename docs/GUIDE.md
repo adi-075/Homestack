@@ -50,6 +50,17 @@ sudo apt update && sudo apt install -y kali-linux-default   # the usual toolset 
 Kali is a rolling release, so it doesn't update itself: use VM **⋯** → **Install updates**, or an update schedule.
 Take a snapshot first if you're mid-project.
 
+## A QEMU VM's own screen
+
+QEMU VMs share their real screen, like a monitor plugged into the VM: VM **⋯** → **View VM screen (from power-on)**.
+
+- See boot messages while a VM starts, which shows exactly where it's stuck if it never finishes.
+- Log in at the console, or install any desktop you like (even GNOME) and use it there.
+- It opens in Screen Sharing. The screen is only reachable from the Mac itself (or through Homestack's tunnel),
+  with a password.
+
+Apple Virtualization VMs don't have this. Use desktop VMs and **View screen** for those.
+
 ## Snapshots (save and undo)
 
 - **Save:** VM **⋯** → **Take snapshot**. Do this before anything risky.

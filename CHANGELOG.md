@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **QEMU VMs share their real screen** (VM ⋯ → View VM screen): boot messages, login screen and any desktop,
+  even while a VM is still starting. Works from another Mac through the tunnel (it now allows screen ports).
 - **Kali Linux** as a built-in distro, server or desktop, from Kali's official ARM64 cloud image (downloaded
   once over HTTPS and checked against Kali's published SHA256SUMS).
 - Disk image import also takes `.tar.xz` / `.tar.gz` cloud images (one disk inside), as Kali, Debian and Google ship them.

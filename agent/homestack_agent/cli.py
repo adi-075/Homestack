@@ -123,11 +123,11 @@ def jump_key_line(cfg, pubkey: str) -> str:
     so no sshd config file is needed:
       restrict          no shell, no TTY, no agent/X11 forwarding
       port-forwarding   ...except tunnels, and only to:
-      permitopen        the agent and the VM SSH ports
+      permitopen        the agent, the VM SSH ports and the QEMU screen ports
       permitlisten      port 1 (can't be opened), so no reverse tunnels
       command           any command just exits
     """
-    targets = [cfg.listen_port] + cfg.ssh_ports()
+    targets = [cfg.listen_port] + cfg.ssh_ports() + cfg.console_ports()
     opens = ",".join(f'permitopen="127.0.0.1:{p}"' for p in targets)
     return f'restrict,port-forwarding,{opens},permitlisten="127.0.0.1:1",command="/usr/bin/false" {pubkey.strip()}'
 

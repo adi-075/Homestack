@@ -533,6 +533,55 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Opens a QEMU VM's own screen in Screen Sharing: what a monitor plugged into it would show,
+    /// from power-on (boot messages, login screen, any desktop). The screen is shared by QEMU on the
+    /// host Mac's 127.0.0.1 only. On the same Mac it opens directly; from another Mac it goes through
+    /// the jump tunnel, which only allows Homestack's screen ports.
+    func openConsole(_ vm: VM) async {
+        guard let client else { return }
+        do {
+            busy = "Opening \(vm.name)'s screen…"
+            defer { busy = nil }
+            let info = try await client.console(vm.name)
+            var port = info.hostPort
+            if !isHost {
+                await updateSSHConfig()
+                let key = "console:\(vm.name)"
+                let local = 16900 + max(0, info.hostPort - 5910) % 100
+                if desktopTunnels[key]?.isRunning != true {
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+                    p.arguments = ["-F", SSHConfig.managedFile.path, "-N", "-T", "-o", "BatchMode=yes",
+                                   "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=20",
+                                   "-L", "127.0.0.1:\(local):127.0.0.1:\(info.hostPort)", "--", SSHConfig.jumpAlias]
+                    p.standardOutput = FileHandle.nullDevice
+                    p.standardError = FileHandle.nullDevice
+                    try p.run()
+                    ChildProcesses.shared.add(p)
+                    desktopTunnels[key] = p
+                }
+                port = local
+            }
+            var ready = false
+            for _ in 0..<30 {
+                if await Reach.canConnect(host: "127.0.0.1", port: UInt16(port), timeout: 0.5) { ready = true; break }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            guard ready else {
+                closeDesktop("console:\(vm.name)")
+                lastError = "Couldn't connect to \(vm.name)'s screen. If you updated the host Mac just now, "
+                    + "run ./update.sh there once more so the tunnel allows screens."
+                return
+            }
+            let pw = info.password.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+            if let url = URL(string: "vnc://:\(pw)@127.0.0.1:\(port)") {
+                NSWorkspace.shared.open(url)
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
     func closeDesktop(_ name: String) {
         desktopTunnels[name]?.terminate()
         desktopTunnels[name] = nil

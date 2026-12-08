@@ -314,6 +314,23 @@ class Service:
 
         return self._submit("create", name, work, source)
 
+    def console(self, name: str) -> dict:
+        """Where to see a QEMU VM's real screen: from power-on, any desktop, login screens."""
+        vm = self._require(name)
+        meta = self.store.vm_meta(name)
+        if (meta.get("engine") or self.cfg.vm_type) != "qemu":
+            raise ServiceError("The VM's own screen is for QEMU VMs. Apple Virtualization VMs use View screen.")
+        busy = any(j.vm == name and j.state == "running" for j in self.jobs())
+        if vm.status != "Running" and not busy:  # while booting is exactly when it's most useful
+            raise ServiceError(f"Start '{name}' first.", 409)
+        info = self.lima.console(self._instance_dir(vm))
+        if not info:
+            raise ServiceError("This VM was made before screens were added. Clone it, or make a new QEMU VM.", 409)
+        port, password = info
+        if port not in self.cfg.console_ports():
+            raise ServiceError("The VM's screen is on an unexpected port, so Homestack won't open it.")
+        return {"name": name, "host_port": port, "password": password}
+
     def set_hostname(self, name: str, hostname: str, source: str = "api") -> Job:
         """Change the hostname inside a running VM (kept across reboots)."""
         vm = self._require(name)
