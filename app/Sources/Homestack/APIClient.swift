@@ -104,6 +104,8 @@ struct APIClient: Sendable {
         (try await send("POST", "update-all" + (reboot ? "?reboot=true" : "")) as JobsWrapper).jobs
     }
 
+    func console(_ name: String) async throws -> ConsoleInfo { try await send("GET", "vms/\(name)/console") }
+
     struct HostnameRequest: Codable { let hostname: String }
     func setHostname(_ name: String, _ host: String) async throws -> Job {
         try await send("POST", "vms/\(name)/hostname", json: HostnameRequest(hostname: host))

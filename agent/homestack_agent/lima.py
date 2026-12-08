@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import subprocess
+from pathlib import Path
 from dataclasses import dataclass
 from importlib import resources
 
@@ -152,12 +153,33 @@ class Lima:
                 f"--cpus={int(cpus)}",
                 f"--memory={float(memory_gib)}",
                 f"--disk={int(disk_gib)}",
-                f"--set=.ssh.localPort = {int(ssh_port)} | .ssh.loadDotSSHPubKeys = false",
+                f"--set=.ssh.localPort = {int(ssh_port)} | .ssh.loadDotSSHPubKeys = false"
+                + self._console_set(engine, ssh_port),
                 # Optional private network shared by Homestack VMs (no root needed on the Mac).
                 *(["--network=lima:user-v2"] if shared_network else []),
                 self.template_ref(template),
             ]
         )
+
+    def _console_set(self, engine: str, ssh_port: int) -> str:
+        """QEMU VMs share their real screen over VNC, on 127.0.0.1 only (password-protected by Lima)."""
+        if engine != "qemu":
+            return ""
+        display = self.cfg.console_port_for(ssh_port) - 5900
+        return f' | .video.display = "vnc" | .video.vnc.display = "127.0.0.1:{display}"'
+
+    def console(self, instance_dir: Path) -> tuple[int, str] | None:
+        """(port, password) of a running QEMU VM's screen, from Lima's vncdisplay/vncpassword files."""
+        try:
+            disp = (instance_dir / "vncdisplay").read_text().strip()
+            pw = (instance_dir / "vncpassword").read_text().strip()
+        except OSError:
+            return None
+        host, _, num = disp.split(",")[0].rpartition(":")
+        if host not in ("127.0.0.1", "localhost") or not num.isdigit():
+            return None
+        port = int(num) if int(num) >= 5900 else 5900 + int(num)
+        return port, pw
 
     def start(self, name: str, wait: str | None = None) -> None:
         """wait: how long Lima waits for the VM to finish booting (e.g. "8m"), else Lima's default."""

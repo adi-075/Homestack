@@ -68,6 +68,8 @@ class Config:
     # Desktop VMs (a screen you open in Screen Sharing). "auto": only on Macs with 16 GB+ memory,
     # 8+ cores and not a plain M1, since desktops are heavy. "on" or "off" overrides.
     desktops: str = "auto"
+    # QEMU VMs share their real screen (VNC) on 127.0.0.1 from this port up, one per VM.
+    console_port_base: int = 5910
     # The Mac's admin who installed Homestack. Gets read-only access to each VM's folder, so
     # "Show in Finder" works. Empty: nobody (VM folders stay closed).
     owner_user: str = ""
@@ -89,6 +91,13 @@ class Config:
     def ssh_ports(self) -> list[int]:
         """Fixed pool of SSH ports. The jump user may only reach these."""
         return [self.ssh_port_base + i for i in range(self.limits.max_vms)]
+
+    def console_ports(self) -> list[int]:
+        """Fixed pool of QEMU screen (VNC) ports on 127.0.0.1, one per SSH port slot."""
+        return [self.console_port_base + i for i in range(self.limits.max_vms)]
+
+    def console_port_for(self, ssh_port: int) -> int:
+        return self.console_port_base + (int(ssh_port) - self.ssh_port_base)
 
     def check_token(self, token: str) -> bool:
         import hmac
@@ -188,6 +197,9 @@ def load_config(path: Path | None = None) -> Config:
     if cfg.owner_user and (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}", cfg.owner_user)
                            or cfg.owner_user in ("root", cfg.vm_user)):
         raise ConfigError("owner_user must be a plain macOS account name.")
+    cports = set(cfg.console_ports())
+    if not (1024 <= cfg.console_port_base <= 65000) or cports & (set(cfg.ssh_ports()) | {cfg.listen_port}):
+        raise ConfigError("console_port_base must be a free port range (default 5910).")
     if cfg.desktops not in ("auto", "on", "off"):
         raise ConfigError('desktops must be "auto", "on" or "off".')
     if cfg.vm_type not in ("vz", "qemu"):

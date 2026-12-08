@@ -1046,3 +1046,42 @@ def test_tarball_images_are_checked(tmp_path, members, expect):
     with pytest.raises(disks.DiskError, match=expect):
         disks.extract_tar_disk(t, tmp_path / "out", 10**9)
     assert disks.image_ext("debian-13-genericcloud-arm64.tar.xz") == ".tar.xz"
+
+
+# -- QEMU VMs' own screen (VNC on the host's 127.0.0.1) -----------------------------------------------
+def test_qemu_vms_share_their_screen(client, env, monkeypatch):
+    from pathlib import Path
+    import shutil as _shutil
+    c, svc = client
+    monkeypatch.setattr(_shutil, "which", lambda n: "/opt/homebrew/bin/" + n)  # QEMU installed
+    calls = []
+    real = svc.lima._run
+    monkeypatch.setattr(svc.lima, "_run", lambda args, **k: calls.append(args) or real(args, **k))
+    r = c.post("/v1/vms", json={"name": "q1", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "engine": "qemu"})
+    assert wait_job(c, None, r.json()["id"])["state"] == "done"
+    create_args = next(a for a in calls if a[0] == "create")
+    port = svc.cfg.console_port_for(svc.store.vm_meta("q1")["ssh_port"])
+    assert any('.video.display = "vnc"' in a and f'"127.0.0.1:{port - 5900}"' in a for a in create_args)
+    inst = Path(svc.lima.get("q1").dir)
+    assert c.get("/v1/vms/q1/console").status_code == 409  # Lima hasn't written the files yet
+    (inst / "vncdisplay").write_text(f"127.0.0.1:{port - 5900}\n")
+    (inst / "vncpassword").write_text("s3cretpw\n")
+    assert c.get("/v1/vms/q1/console").json() == {"name": "q1", "host_port": port, "password": "s3cretpw"}
+    (inst / "vncdisplay").write_text("0.0.0.0:3\n")  # never anything but localhost
+    assert c.get("/v1/vms/q1/console").status_code == 409
+
+
+def test_vz_vms_have_no_qemu_screen(client):
+    c, _ = client
+    wait_job(c, None, create(c, "v1", mem=1).json()["id"])
+    r = c.get("/v1/vms/v1/console")
+    assert r.status_code == 400 and "QEMU" in r.json()["detail"]
+
+
+def test_jump_key_allows_screen_ports_only(env):
+    from homestack_agent.cli import jump_key_line
+    cfg = env["cfg"]
+    line = jump_key_line(cfg, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl x")
+    for p in cfg.console_ports():
+        assert f'permitopen="127.0.0.1:{p}"' in line
+    assert f'permitopen="127.0.0.1:{cfg.console_ports()[-1] + 1}"' not in line

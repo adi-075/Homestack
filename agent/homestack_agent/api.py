@@ -254,6 +254,10 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
         service.set_keep_awake(name, body.keep_awake)
         return {"ok": True}
 
+    @app.get("/v1/vms/{name}/console", dependencies=A)
+    def vm_console(name: str):
+        return service.console(name)
+
     @app.post("/v1/vms/{name}/hostname", status_code=202, dependencies=A)
     def set_hostname(name: str, body: HostnameBody):
         return service.set_hostname(name, body.hostname).to_dict()

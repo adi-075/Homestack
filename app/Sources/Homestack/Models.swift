@@ -65,6 +65,12 @@ struct HostInfo: Codable, Hashable {
     }
 }
 
+struct ConsoleInfo: Codable {
+    let name: String
+    let hostPort: Int    // on the host Mac's 127.0.0.1
+    let password: String
+}
+
 struct DesktopInfo: Codable {
     let name: String
     let vncPort: Int
