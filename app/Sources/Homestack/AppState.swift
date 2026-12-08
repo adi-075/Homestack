@@ -293,6 +293,7 @@ final class AppState: ObservableObject {
             schedules = try await client.schedules()
             hostInfo = try await client.host()
             if !isHost { await updateSSHConfig() }
+            await adoptRunningJobs(client)
             await updatePending(client)
             lastError = nil
         } catch let e as APIError {
@@ -353,6 +354,15 @@ final class AppState: ObservableObject {
             } else {
                 pending[name] = j
             }
+        }
+    }
+
+    /// Pick up jobs the agent is running that this app isn't tracking, e.g. after Homestack was
+    /// relaunched mid-create. Otherwise the VM would look ready while it's still being set up.
+    func adoptRunningJobs(_ client: APIClient) async {
+        guard let jobs = try? await client.jobs() else { return }
+        for j in jobs where !j.isFinished && pending[j.vm] == nil {
+            pending[j.vm] = j
         }
     }
 

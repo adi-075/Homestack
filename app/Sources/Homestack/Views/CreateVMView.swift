@@ -19,6 +19,7 @@ struct CreateVMView: View {
     @LocalState private var name = ""
     @LocalState private var kind = "server"
     @LocalState private var desktopStyle = "xfce"
+    @LocalState private var hostname = ""
     @LocalState private var distroID = "ubuntu"
     @LocalState private var engine = ""
     @LocalState private var sharedNetwork = false
@@ -39,6 +40,10 @@ struct CreateVMView: View {
                 TextField("Name", text: $name, prompt: Text("web1"))
                     .textFieldStyle(.roundedBorder)
                     .onChange(of: name) { name = $0.lowercased() }
+                TextField("Hostname", text: $hostname, prompt: Text(name.isEmpty ? "optional" : "lima-\(name)"))
+                    .textFieldStyle(.roundedBorder)
+                    .onChange(of: hostname) { hostname = $0.lowercased() }
+                    .help("The name the VM calls itself. Leave empty for lima-<name>. You can change it later.")
                 if !name.isEmpty && !VMName.isValid(name) {
                     Text("Use lowercase letters, numbers and dashes. Start with a letter.")
                         .font(.caption).foregroundStyle(.red)
@@ -244,8 +249,9 @@ struct CreateVMView: View {
         error = nil
         let chosenEngine: String? = engine.isEmpty ? nil : engine
         let style: String? = kind == "desktop" ? desktopStyle : nil
+        let host: String? = hostname.trimmingCharacters(in: .whitespaces).isEmpty ? nil : hostname
         let spec = VMSpec(cpus: cpus, memoryGib: memory, diskGib: Int(disk), kind: kind, engine: chosenEngine,
-                          distro: distroID, desktop: style)
+                          distro: distroID, desktop: style, hostname: host)
         Task {
             defer { busy = false }
             do {
@@ -253,7 +259,8 @@ struct CreateVMView: View {
                 case .now:
                     try await state.create(CreateVMRequest(name: name, cpus: cpus, memoryGib: memory, diskGib: Int(disk),
                                                            kind: kind, engine: chosenEngine, distro: distroID,
-                                                           sharedNetwork: sharedNetwork, desktop: style))
+                                                           sharedNetwork: sharedNetwork, desktop: style,
+                                                           hostname: host))
                 case .once:
                     let w = When(type: "once", at: ISO8601DateFormatter.plain.string(from: date))
                     try await state.addSchedule(ScheduleRequest(action: "create", vm: name, when: w, spec: spec))

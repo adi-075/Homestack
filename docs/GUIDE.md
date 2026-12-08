@@ -11,6 +11,7 @@ Everything happens from the Homestack icon in your menu bar. Each VM is one row 
 | Open it in VS Code | VM **⋯** → **Open shell in VS Code** |
 | Stop or start it | The **■** / **▶** button |
 | Delete it | VM **⋯** → **Delete…** |
+| Change its hostname | Type one in **Hostname** when creating, or later: VM **⋯** → **Change hostname…** |
 | Keep it from stopping on its own | VM **⋯** → **Keep awake (no auto-stop)** (a cup icon shows) |
 
 Stopped VMs use no memory. Homestack stops a VM by itself after 30 idle minutes (nobody logged in, low CPU), and
@@ -29,7 +30,7 @@ Only on Macs with **16 GB+ memory and 8+ cores** (not a plain M1). Desktops are 
    | **LXQt** | Lightest | 2 GB+ |
    | **KDE Plasma** | Most modern look | 4 GB+ |
 
-2. Wait until it's **Running** and the spinner is gone. The first time takes 10–20 minutes while the desktop installs.
+2. Wait until the spinner is gone. The row shows what it's doing ("Installing the XFCE desktop · 12 min"). The first time takes 10–30 minutes.
 3. Click the **screen button** (or VM **⋯** → **View screen**). macOS Screen Sharing opens and logs in for you.
 
 ## Snapshots (save and undo)
@@ -44,6 +45,24 @@ Snapshots take almost no space until the VM changes.
 - **Clone:** VM **⋯** → **Clone…**. A copy with its own name and identity.
 - **Share with someone:** VM **⋯** → **Export as .hsvm file…**. You get one file. They use menu **⋯** → **Import a VM (.hsvm)…** in
   their own Homestack. [More on sharing](SHARING.md).
+
+## Import a disk image
+
+Menu **⋯** → **Import a disk image (.qcow2, .vmdk, .ova…)…** makes a server VM from a standard disk file.
+
+| File | Works? |
+|---|---|
+| **Cloud images** (`.qcow2`, `.img`, `.raw`), ARM64 | ✅ Best choice. Ubuntu, Debian and Fedora publish them |
+| VirtualBox, VMware, Hyper-V (`.vdi`, `.vmdk`, `.vhdx`, `.vhd`, `.ova`) | ⚠️ Converted automatically, but most won't finish setup (no cloud-init) |
+| Anything for Intel/AMD PCs (x86_64) | ❌ Can't run on Apple silicon. Homestack tells you before trying |
+
+Homestack checks the file first (it must be a single, self-contained disk), converts it, and adds your login.
+If a disk can't work, you get a clear reason instead of a VM that never starts. Needs QEMU's tools on the Mac
+that runs your VMs: `brew install qemu`.
+
+**Try it:** download Ubuntu's ARM64 cloud image from
+[cloud-images.ubuntu.com](https://cloud-images.ubuntu.com/releases/) (the file ending in `-server-cloudimg-arm64.img`)
+and import it.
 
 ## Reach a web app inside a VM
 

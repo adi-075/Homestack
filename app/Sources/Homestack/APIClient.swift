@@ -104,6 +104,11 @@ struct APIClient: Sendable {
         (try await send("POST", "update-all" + (reboot ? "?reboot=true" : "")) as JobsWrapper).jobs
     }
 
+    struct HostnameRequest: Codable { let hostname: String }
+    func setHostname(_ name: String, _ host: String) async throws -> Job {
+        try await send("POST", "vms/\(name)/hostname", json: HostnameRequest(hostname: host))
+    }
+
     func desktop(_ name: String) async throws -> DesktopInfo { try await send("GET", "vms/\(name)/desktop") }
 
     func setKeepAwake(_ name: String, _ keep: Bool) async throws {
@@ -160,6 +165,27 @@ struct APIClient: Sendable {
 
     func importVM(file: URL, name: String) async throws -> Job {
         guard let url = URL(string: base.absoluteString + "/imports?name=" + name) else { throw APIError(message: "Bad name.") }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        let (data, resp) = try await bulk.upload(for: req, fromFile: file)
+        guard let http = resp as? HTTPURLResponse else { throw APIError(message: "No response from agent.") }
+        guard (200..<300).contains(http.statusCode) else { throw APIError(message: Self.errorMessage(data, http.statusCode)) }
+        return try Self.decoder.decode(Job.self, from: data)
+    }
+
+    /// Upload a standard disk image (.qcow2 .img .raw .vmdk .vdi .vhdx .vhd .ova) to make a server VM.
+    func importImage(file: URL, name: String, cpus: Int, memoryGib: Double, diskGib: Int) async throws -> Job {
+        guard var comps = URLComponents(string: base.absoluteString + "/images") else { throw APIError(message: "Bad request.") }
+        comps.queryItems = [
+            URLQueryItem(name: "name", value: name),
+            URLQueryItem(name: "filename", value: file.lastPathComponent),
+            URLQueryItem(name: "cpus", value: String(cpus)),
+            URLQueryItem(name: "memory_gib", value: String(memoryGib)),
+            URLQueryItem(name: "disk_gib", value: String(diskGib)),
+        ]
+        guard let url = comps.url else { throw APIError(message: "Bad request.") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

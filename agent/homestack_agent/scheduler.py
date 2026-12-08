@@ -54,7 +54,8 @@ def run_schedule(service: Service, sched: dict) -> None:
             spec = sched["spec"]
             service.create_vm(vm, spec["cpus"], spec["memory_gib"], spec["disk_gib"], source=f"schedule:{sched['id']}",
                               kind=spec.get("kind", "server"), engine=spec.get("engine"),
-                              distro=spec.get("distro", "ubuntu"), desktop=spec.get("desktop", "xfce"))
+                              distro=spec.get("distro", "ubuntu"), desktop=spec.get("desktop", "xfce"),
+                              hostname=spec.get("hostname", ""))
         elif action == "start":
             service.start_vm(vm, source=f"schedule:{sched['id']}")
         elif action == "stop":

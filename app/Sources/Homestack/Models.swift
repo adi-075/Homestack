@@ -24,6 +24,7 @@ struct VM: Codable, Identifiable, Hashable {
     let sshUser: String
     let usage: Usage?
     let network: String?    // "isolated" or "shared"
+    let hostname: String?   // inside the VM (newer agents)
     let snapshots: Int?
 
     var isRunning: Bool { status == "Running" }
@@ -76,8 +77,17 @@ struct Job: Codable, Identifiable, Hashable {
     let state: String
     let error: String?
     let result: JobResult?
+    var step: String? = nil     // what it's doing now (newer agents)
+    var created: Double? = nil  // seconds since 1970
 
     var isFinished: Bool { state == "done" || state == "failed" }
+
+    /// "4 min", or nil in the first minute.
+    var elapsed: String? {
+        guard let c = created else { return nil }
+        let min = Int(Date().timeIntervalSince1970 - c) / 60
+        return min >= 1 ? "\(min) min" : nil
+    }
 }
 
 struct JobList: Codable { let jobs: [Job] }
@@ -123,6 +133,7 @@ struct VMSpec: Codable, Hashable {
     var engine: String? = nil
     var distro: String? = nil
     var desktop: String? = nil
+    var hostname: String? = nil
 }
 
 struct DistroInfo: Codable, Hashable, Identifiable {
@@ -152,6 +163,7 @@ struct CreateVMRequest: Codable {
     let distro: String
     var sharedNetwork: Bool = false
     var desktop: String? = nil  // desktop style, for desktop VMs
+    var hostname: String? = nil // nil: Lima's default (lima-<name>)
 }
 
 /// Whatever a finished job reports back (only the fields that action uses are set).

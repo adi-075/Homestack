@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from . import __version__
+from . import __version__, disks
 from .service import Service, ServiceError
 from .validation import valid_name
 
@@ -27,6 +27,7 @@ class VMSpec(BaseModel):
     engine: Literal["vz", "qemu"] | None = None
     distro: str = "ubuntu"
     desktop: Literal["xfce", "mate", "lxqt", "kde"] = "xfce"  # desktop style, for desktop VMs
+    hostname: str = Field(default="", max_length=253)  # empty: Lima's default (lima-<name>)
     shared_network: bool = False  # join the private network shared by Homestack VMs
 
 
@@ -93,6 +94,10 @@ class CreateSchedule(BaseModel):
         if self.vm == "all" and self.action != "update":
             raise ValueError("'all' only works with the update action")
         return self
+
+
+class HostnameBody(BaseModel):
+    hostname: str = Field(min_length=1, max_length=253)
 
 
 class KeepAwake(BaseModel):
@@ -228,7 +233,8 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
     def create_vm(body: CreateVM):
         job = service.create_vm(body.name, body.cpus, body.memory_gib, body.disk_gib,
                                 kind=body.kind, engine=body.engine, distro=body.distro,
-                                shared_network=body.shared_network, desktop=body.desktop)
+                                shared_network=body.shared_network, desktop=body.desktop,
+                                hostname=body.hostname)
         return job.to_dict()
 
     @app.post("/v1/vms/{name}/start", status_code=202, dependencies=A)
@@ -247,6 +253,10 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
     def keep_awake(name: str, body: KeepAwake):
         service.set_keep_awake(name, body.keep_awake)
         return {"ok": True}
+
+    @app.post("/v1/vms/{name}/hostname", status_code=202, dependencies=A)
+    def set_hostname(name: str, body: HostnameBody):
+        return service.set_hostname(name, body.hostname).to_dict()
 
     @app.post("/v1/vms/{name}/update", status_code=202, dependencies=A)
     def update_vm(name: str, reboot: bool = False):
@@ -355,6 +365,40 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
             raise HTTPException(400, "The upload was empty.")
         return service.import_vm(path, name).to_dict()
 
+    @app.post("/v1/images", status_code=202, dependencies=A)
+    async def import_image(request: Request, name: str, filename: str, cpus: int = 2, memory_gib: float = 2.0,
+                           disk_gib: int = 20, engine: Literal["vz", "qemu"] | None = None,
+                           shared_network: bool = False):
+        """Upload a standard disk image (.qcow2 .img .raw .vmdk .vdi .vhdx .vhd .ova) as the raw body."""
+        if not valid_name(name):
+            raise HTTPException(400, "Invalid VM name.")
+        try:
+            ext = disks.image_ext(filename)
+        except disks.DiskError as e:
+            raise HTTPException(400, str(e)) from e
+        cap = service.cfg.limits.max_import_gib * 1024**3
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > cap:
+            raise HTTPException(413, f"The file is over the {service.cfg.limits.max_import_gib} GiB import limit.")
+        service._need_free_space("import a disk image")
+        path = service.new_image_upload_path(ext)
+        size = 0
+        try:
+            with open(path, "wb") as f:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > cap:
+                        raise HTTPException(413, "The file is over the import limit.")
+                    f.write(chunk)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        if size == 0:
+            path.unlink(missing_ok=True)
+            raise HTTPException(400, "The upload was empty.")
+        return service.import_image(path, name, cpus, memory_gib, disk_gib, engine=engine,
+                                    shared_network=shared_network).to_dict()
+
     @app.get("/v1/schedules", dependencies=A)
     def schedules():
         items = [{"id": k, **v} for k, v in service.store.schedules().items()]
@@ -367,7 +411,7 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
         if body.action == "create":
             sp = body.spec
             service.check_create(body.vm, sp.cpus, sp.memory_gib, sp.disk_gib, sp.kind, sp.engine, sp.distro,
-                                 desktop=sp.desktop)
+                                 desktop=sp.desktop, hostname=sp.hostname)
         sid = uuid.uuid4().hex[:10]
         sched = body.model_dump(exclude_none=True)
         sched.update(id=sid, enabled=True, created=time.time())

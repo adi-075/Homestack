@@ -21,6 +21,9 @@ package is compressed while the VM keeps running.
 - **Command line:** `cat file.hsvm | homestack import - newname`
 - **AI tools:** the `import_vm` tool.
 
+Have a regular disk file instead (`.qcow2`, `.img`, `.vmdk`, `.vdi`, `.vhdx`, `.ova`)? Use
+**Import a disk image…**. See [Import a disk image](GUIDE.md#import-a-disk-image).
+
 The imported VM:
 
 - gets **your** SSH key (the sender's key is replaced), a new SSH port and a new machine identity,

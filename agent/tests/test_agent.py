@@ -479,14 +479,15 @@ def _made(c, env, name="web1", **extra):
 
 
 def _disk(svc, name):
-    vm = svc.lima.get(name)
     from pathlib import Path
-    return (Path(vm.dir) / "diffdisk").read_bytes()
+    from homestack_agent.disks import main_disk
+    return main_disk(Path(svc.lima.get(name).dir)).read_bytes()
 
 
 def _write_disk(svc, name, data: bytes):
     from pathlib import Path
-    (Path(svc.lima.get(name).dir) / "diffdisk").write_bytes(data)
+    from homestack_agent.disks import main_disk
+    main_disk(Path(svc.lima.get(name).dir)).write_bytes(data)
 
 
 def test_snapshot_and_restore(client, env):
@@ -758,3 +759,169 @@ def test_desktop_styles(client, env):
     script = (env["tmp"] / "lima.json.bootstrap").read_text()
     assert 'DESKTOP_STYLE="mate"' in script
     assert svc.store.vm_meta("m1")["desktop_style"] == "mate"
+
+
+# -- importing standard disk images -----------------------------------------------------------------
+def _fake_qemu_img(monkeypatch, fmt="qcow2", extra=None, size=10):
+    """Pretend qemu-img: probe returns `fmt`; convert copies the bytes."""
+    import shutil as _sh
+    from homestack_agent import disks as D
+    info = {"format": fmt, "virtual-size": size * 1024**3, **(extra or {})}
+    monkeypatch.setattr(D, "_qemu_img", lambda: "/fake/qemu-img")
+    real_run = D.subprocess.run
+
+    def run(args, *a, **k):
+        if args[0] != "/fake/qemu-img":
+            return real_run(args, *a, **k)
+        if args[1] == "info":
+            return D.subprocess.CompletedProcess(args, 0, json.dumps(info), "")
+        if args[1] == "convert":
+            _sh.copyfile(args[-2], args[-1])
+            return D.subprocess.CompletedProcess(args, 0, "", "")
+        return D.subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(D.subprocess, "run", run)
+
+
+def _post_image(c, data, filename="cloud.qcow2", name="img1", **q):
+    qs = "&".join(f"{k}={v}" for k, v in {"name": name, "filename": filename, "cpus": 1,
+                                         "memory_gib": 1, "disk_gib": 10, **q}.items())
+    return c.post(f"/v1/images?{qs}", content=data, headers={"content-type": "application/octet-stream"})
+
+
+@pytest.mark.parametrize("lima", ["2.0.3", "2.1.0"])
+def test_import_cloud_image(client, env, monkeypatch, lima):
+    c, svc = client
+    monkeypatch.setenv("FAKE_LIMA_VERSION", lima)
+    monkeypatch.setattr("platform.machine", lambda: "arm64")
+    _fake_qemu_img(monkeypatch)
+    disk = b"\0" * 4096 + b"BOOTAA64EFI" + b"\0" * 100 + b"my cloud image"
+    r = _post_image(c, disk)
+    assert r.status_code == 202, r.text
+    j = wait_job(c, None, r.json()["id"])
+    assert j["state"] == "done", j
+    from pathlib import Path
+    from homestack_agent.disks import main_disk
+    d = main_disk(Path(svc.lima.get("img1").dir))
+    with open(d, "rb") as f:
+        assert f.read(len(disk)) == disk  # same bytes...
+    assert d.stat().st_size == 10 * 1024**3  # ...grown (sparse) to the disk size
+    assert 'VM_USER="dev"' in (env["tmp"] / "lima.json.bootstrap").read_text()  # set up like any VM
+    assert not list((svc.cfg.state_dir / "imports").iterdir())
+
+
+@pytest.mark.parametrize("disk,expect", [
+    (b"\0" * 4096 + b"BOOTX64 EFI", "Intel/AMD"),
+    (b"\0" * 4096 + b"just some bytes", "no UEFI bootloader"),
+])
+def test_import_image_refuses_disks_that_cant_boot(client, env, monkeypatch, disk, expect):
+    c, svc = client
+    monkeypatch.setattr("platform.machine", lambda: "arm64")
+    _fake_qemu_img(monkeypatch)
+    j = wait_job(c, None, _post_image(c, disk).json()["id"])
+    assert j["state"] == "failed" and expect in j["error"]
+    assert c.get("/v1/vms").json()["vms"] == []  # nothing left behind
+
+
+@pytest.mark.parametrize("fmt,extra,expect", [
+    ("qcow2", {"backing-filename": "/etc/passwd"}, "depends on another file"),
+    ("qcow2", {"format-specific": {"data": {"data-file": "/x"}}}, "external data file"),
+    ("vmdk", {"format-specific": {"data": {"create-type": "monolithicFlat"}}}, "split across several files"),
+    ("luks", {}, "isn't supported"),
+])
+def test_import_image_refuses_unsafe_disks(client, env, monkeypatch, fmt, extra, expect):
+    c, _ = client
+    _fake_qemu_img(monkeypatch, fmt, extra)
+    j = wait_job(c, None, _post_image(c, b"x" * 512).json()["id"])
+    assert j["state"] == "failed" and expect in j["error"], j
+
+
+def test_import_image_checks_name_and_type(client):
+    c, _ = client
+    assert _post_image(c, b"x", filename="notes.txt").status_code == 400
+    assert _post_image(c, b"x", name="Bad Name").status_code == 400
+    assert _post_image(c, b"").status_code in (400, 202)
+
+
+def test_import_ova(client, env, monkeypatch, tmp_path):
+    import io
+    import tarfile
+    c, svc = client
+    monkeypatch.setattr("platform.machine", lambda: "arm64")
+    _fake_qemu_img(monkeypatch, "vmdk", {"format-specific": {"data": {"create-type": "streamOptimized"}}})
+    disk = b"\0" * 1024 + b"BOOTAA64EFI"
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        for n, d in (("vm.ovf", b"<xml/>"), ("vm-disk1.vmdk", disk)):
+            ti = tarfile.TarInfo(n)
+            ti.size = len(d)
+            tf.addfile(ti, io.BytesIO(d))
+    j = wait_job(c, None, _post_image(c, buf.getvalue(), filename="vm.ova", name="ova1").json()["id"])
+    assert j["state"] == "done", j
+    # A path-escaping .ova is refused before anything is extracted.
+    bad = io.BytesIO()
+    with tarfile.open(fileobj=bad, mode="w") as tf:
+        ti = tarfile.TarInfo("../evil.vmdk")
+        ti.size = 1
+        tf.addfile(ti, io.BytesIO(b"x"))
+    j = wait_job(c, None, _post_image(c, bad.getvalue(), filename="x.ova", name="ova2").json()["id"])
+    assert j["state"] == "failed" and "unexpected item" in j["error"]
+
+
+@pytest.mark.parametrize("lima", ["2.0.3", "2.1.0"])
+def test_snapshots_and_export_on_both_lima_layouts(client, env, monkeypatch, lima):
+    c, svc = client
+    monkeypatch.setenv("FAKE_LIMA_VERSION", lima)
+    monkeypatch.setattr("platform.machine", lambda: "arm64")
+    _made(c, env)
+    from pathlib import Path
+    inst = Path(svc.lima.get("web1").dir)
+    assert (inst / ("disk" if lima == "2.1.0" else "diffdisk")).exists()
+    _write_disk(svc, "web1", b"good")
+    sid = wait_job(c, None, c.post("/v1/vms/web1/snapshots", json={"label": "g"}).json()["id"])["result"]["id"]
+    _write_disk(svc, "web1", b"bad")
+    assert wait_job(c, None, c.post(f"/v1/vms/web1/snapshots/{sid}/restore").json()["id"])["state"] == "done"
+    assert _disk(svc, "web1") == b"good"
+    j = wait_job(c, None, c.post("/v1/vms/web1/export").json()["id"])
+    blob = c.get(f"/v1/exports/{j['result']['file']}").content
+    j = wait_job(c, None, c.post("/v1/imports?name=copy1", content=blob).json()["id"])
+    assert j["state"] == "done", j
+    assert _disk(svc, "copy1") == b"good"
+
+
+# -- hostnames ---------------------------------------------------------------------------------------
+def test_hostname_at_create_and_later(client, env):
+    c, svc = client
+    r = c.post("/v1/vms", json={"name": "h1", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "hostname": "web.home.arpa"})
+    assert wait_job(c, None, r.json()["id"])["state"] == "done"
+    assert c.get("/v1/vms").json()["vms"][0]["hostname"] == "web.home.arpa"
+    j = wait_job(c, None, c.post("/v1/vms/h1/hostname", json={"hostname": "api-1"}).json()["id"])
+    assert j["state"] == "done" and j["result"]["hostname"] == "api-1"
+    log = (env["tmp"] / "lima.json.hostname").read_text().split("\n")
+    assert "h1 web.home.arpa" in log and "h1 api-1" in log
+    wait_job(c, None, create(c, "h2", mem=1).json()["id"])
+    assert {v["name"]: v["hostname"] for v in c.get("/v1/vms").json()["vms"]}["h2"] == "lima-h2"
+
+
+@pytest.mark.parametrize("bad", ["web_1", "-web", "a" * 64, "web..one", "x;rm -rf /", "web 1", "localhost", "it's"])
+def test_bad_hostnames_refused(client, bad):
+    c, _ = client
+    r = c.post("/v1/vms", json={"name": "h3", "cpus": 1, "memory_gib": 1, "disk_gib": 10, "hostname": bad})
+    assert r.status_code == 400
+    wait_job(c, None, create(c, "h4", mem=1).json()["id"])
+    r = c.post("/v1/vms/h4/hostname", json={"hostname": bad})
+    assert r.status_code in (400, 422)
+
+
+def test_jobs_report_their_step(client, monkeypatch):
+    import threading
+    c, svc = client
+    seen, gate = [], threading.Event()
+    real = svc.lima.bootstrap
+
+    def slow_bootstrap(*a, **k):
+        seen.append([j for j in c.get("/v1/jobs").json()["jobs"] if j["state"] == "running"][0]["step"])
+        return real(*a, **k)
+    monkeypatch.setattr(svc.lima, "bootstrap", slow_bootstrap)
+    j = wait_job(c, None, create(c, "s1", mem=1).json()["id"])
+    assert seen == ["Setting up your login and firewall"]
+    assert j["state"] == "done" and j["step"] is None
