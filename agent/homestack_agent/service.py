@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import json
+import os
 import platform
 import secrets
 import shutil
@@ -17,7 +18,7 @@ import string
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, disks, sharing
+from . import __version__, disks, images, sharing
 
 from .config import Config
 from .distros import DEFAULT_DESKTOP, DEFAULT_DISTRO, DESKTOP_STYLES, DISTROS, catalog, works_here
@@ -280,11 +281,16 @@ class Service:
 
         def work():
             try:
-                step("Preparing")
-                self.lima.create(name, cpus, memory_gib, disk_gib, port, engine, DISTROS[distro].template,
-                                 shared_network=shared_network)
-                step("Booting (the first VM of a distro downloads it, about 1 GB)")
-                self.lima.start(name)
+                d = DISTROS[distro]
+                if d.image:
+                    self._create_from_official_image(name, d, cpus, memory_gib, disk_gib, port, engine,
+                                                     shared_network)
+                else:
+                    step("Preparing")
+                    self.lima.create(name, cpus, memory_gib, disk_gib, port, engine, d.template,
+                                     shared_network=shared_network)
+                    step("Booting (the first VM of a distro downloads it, about 1 GB)")
+                    self.lima.start(name)
                 step(f"Installing the {DESKTOP_STYLES[desktop].name} desktop (10–30 min)" if kind == "desktop"
                      else "Setting up your login and firewall")
                 self.lima.bootstrap(name, desktop=(kind == "desktop"), vnc_password=vnc_password,
@@ -293,13 +299,15 @@ class Service:
                 if hostname:
                     step("Setting the hostname")
                     self.lima.set_hostname(name, hostname)
-            except LimaError:
+            except (LimaError, ServiceError, disks.DiskError, images.ImageError, OSError) as e:
                 # Clean up half-made VMs so the name and port are free again.
                 try:
                     self.lima.delete(name)
                 except LimaError:
                     pass
                 self.store.drop_vm(name)
+                if isinstance(e, (disks.DiskError, images.ImageError, OSError)):
+                    raise ServiceError(str(e)) from e
                 raise
             self.store.set_vm_meta(name, last_active=time.time(), **({"hostname": hostname} if hostname else {}))
             self.share(name)
@@ -805,6 +813,76 @@ class Service:
         os_chmod(d)
         return d / f"image-{uuid.uuid4().hex[:12]}{ext}"
 
+    def _host_arch(self) -> str:
+        return "aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
+
+    def _prepare_disk(self, src: Path, staging: Path, disk_gib: int) -> int:
+        """Untrusted disk file -> staging/diffdisk (raw, checked, grown). Returns the disk size in GiB.
+
+        Tarballs and .ova files are opened first. The disk is probed with an explicit format, refused if
+        it points at other files, converted, and checked for a bootloader that runs on this Mac.
+        """
+        lim = self.cfg.limits
+        staging.mkdir(parents=True, exist_ok=True)
+        low = src.name.lower()
+        if low.endswith(".ova"):
+            inner = disks.extract_ova(src, staging, lim.max_import_gib * 1024**3)
+        elif low.endswith(disks.TARBALL_EXTS):
+            step("Unpacking the image")
+            inner = disks.extract_tar_disk(src, staging / "unpacked", lim.max_import_gib * 1024**3)
+        else:
+            inner = src
+        step("Checking the disk")
+        info = disks.probe_image(inner)
+        if info["virtual_gib"] > lim.max_disk_gib + 0.5:
+            raise ServiceError(f"This disk is {info['virtual_gib']:.0f} GiB, over this Mac's limit of "
+                               f"{lim.max_disk_gib} GiB.")
+        size = max(disk_gib, int(info["virtual_gib"] + 0.999), lim.min_disk_gib)
+        self._check_disk_room(size)
+        raw = staging / "diffdisk"
+        if info["format"] == "raw" and inner != src and inner.parent != raw.parent:
+            os.replace(inner, raw)  # already raw, unpacked by us: no conversion needed
+        else:
+            step("Converting the disk")
+            disks.convert_to_raw(inner, info["format"], raw)
+            if inner != src:
+                inner.unlink(missing_ok=True)
+        arch = disks.boot_arch(raw)
+        if arch is None:
+            raise ServiceError("This disk has no UEFI bootloader, so it can't boot here. Use a cloud image "
+                               "(Ubuntu, Debian and Fedora publish ARM64 ones), or a VM made with UEFI.")
+        if arch != self._host_arch():
+            raise ServiceError("This disk is for Intel/AMD PCs (x86_64) and can't run on this Mac. "
+                               "Get the ARM64 (aarch64) version of the image instead.")
+        disks.grow_raw(raw, size)
+        (staging / "basedisk").write_bytes(b"")
+        return size
+
+    def _create_from_official_image(self, name: str, d, cpus: int, memory_gib: float, disk_gib: int,
+                                    port: int, engine: str, shared_network: bool) -> None:
+        """Make a VM from a distro's official cloud image (downloaded once, checksum-verified)."""
+        cache = self.cfg.state_dir / "images" / d.image
+
+        def progress(done: int, total: int) -> None:
+            step(f"Downloading {d.name}: {done * 100 // total}% of {total // 1024**2} MB")
+
+        step(f"Downloading {d.name}")
+        tarball = images.fetch(d.image, self._host_arch(), cache, progress)
+        staging = self._imports_dir() / f"official-{uuid.uuid4().hex[:8]}.d"
+        try:
+            # Work from a clone of the cached file, so the cache stays for the next VM.
+            work = staging / tarball.name
+            staging.mkdir(parents=True, exist_ok=True)
+            disks.cow_copy(tarball, work)
+            size = self._prepare_disk(work, staging, disk_gib)
+            work.unlink(missing_ok=True)
+            self.lima.create(name, cpus, memory_gib, size, port, engine, d.template, shared_network=shared_network)
+            disks.adopt_disks(staging, self._instance_dir(self.lima.get(name)))
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        step("Booting")
+        self.lima.start(name, wait="10m")
+
     def import_image(self, upload: Path, name: str, cpus: int, memory_gib: float, disk_gib: int,
                      engine: str | None = None, shared_network: bool = False, source: str = "api") -> Job:
         """Make a server VM from a standard disk image (cloud image, VirtualBox, VMware, Hyper-V, .ova).
@@ -830,33 +908,8 @@ class Service:
         def work():
             created = False
             try:
-                staging.mkdir(parents=True, exist_ok=True)
-                src = upload
-                if upload.suffix == ".ova":
-                    src = disks.extract_ova(upload, staging, lim.max_import_gib * 1024**3)
-                    upload.unlink(missing_ok=True)
-                step("Checking the disk")
-                info = disks.probe_image(src)
-                if info["virtual_gib"] > lim.max_disk_gib + 0.5:
-                    raise ServiceError(f"This disk is {info['virtual_gib']:.0f} GiB, over this Mac's limit of "
-                                       f"{lim.max_disk_gib} GiB.")
-                size = max(disk_gib, int(info["virtual_gib"] + 0.999), lim.min_disk_gib)
-                self._check_disk_room(size)
-                raw = staging / "diffdisk"
-                step("Converting the disk")
-                disks.convert_to_raw(src, info["format"], raw)
-                src.unlink(missing_ok=True)
+                size = self._prepare_disk(upload, staging, disk_gib)
                 upload.unlink(missing_ok=True)
-                arch = disks.boot_arch(raw)
-                host = "aarch64" if platform.machine().lower() in ("arm64", "aarch64") else "x86_64"
-                if arch is None:
-                    raise ServiceError("This disk has no UEFI bootloader, so it can't boot here. Use a cloud image "
-                                       "(Ubuntu, Debian and Fedora publish ARM64 ones), or a VM made with UEFI.")
-                if arch != host:
-                    raise ServiceError("This disk is for Intel/AMD PCs (x86_64) and can't run on this Mac. "
-                                       "Get the ARM64 (aarch64) version of the image instead.")
-                disks.grow_raw(raw, size)
-                (staging / "basedisk").write_bytes(b"")
                 self.lima.create(name, cpus, memory_gib, size, port, engine, DISTROS[DEFAULT_DISTRO].template,
                                  shared_network=shared_network)
                 created = True

@@ -58,7 +58,7 @@ class Config:
     listen_host: str = "127.0.0.1"
     listen_port: int = 7878
     limactl: str = "limactl"
-    distros: tuple[str, ...] = ("ubuntu", "debian", "fedora", "almalinux", "centos", "arch", "opensuse")
+    distros: tuple[str, ...] = ("ubuntu", "debian", "fedora", "almalinux", "centos", "arch", "opensuse", "kali")
     vm_type: str = "vz"  # default engine
     engines: tuple[str, ...] = ("vz", "qemu")  # engines people may pick
     vm_user: str = "dev"
@@ -168,6 +168,9 @@ def load_config(path: Path | None = None) -> Config:
         raw["engines"] = tuple(raw["engines"])
     if "distros" in raw:
         raw["distros"] = tuple(raw["distros"])
+        # Configs written before Kali existed list the old full set: offer new distros too.
+        if set(raw["distros"]) == {"ubuntu", "debian", "fedora", "almalinux", "centos", "arch", "opensuse"}:
+            raw["distros"] = raw["distros"] + ("kali",)
     raw.pop("template", None)  # pre-0.4 setting, replaced by `distros`
     if "state_dir" in raw:
         raw["state_dir"] = Path(raw["state_dir"]).expanduser()

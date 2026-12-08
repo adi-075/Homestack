@@ -6,6 +6,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **Kali Linux** as a built-in distro, server or desktop, from Kali's official ARM64 cloud image (downloaded
+  once over HTTPS and checked against Kali's published SHA256SUMS).
+- Disk image import also takes `.tar.xz` / `.tar.gz` cloud images (one disk inside), as Kali, Debian and Google ship them.
 - **Show in Finder** for VMs on the Mac that runs them. Read-only, and only each VM's own folder.
 - **Desktop VMs open by themselves** in Screen Sharing when they finish setting up.
 - **Hostnames:** set a VM's hostname when you create it, or change it later (VM ⋯ → Change hostname…). It stays after restarts.

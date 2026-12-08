@@ -68,7 +68,7 @@ Found a bug? [Open an issue](https://github.com/adi-075/Homestack/issues/new/cho
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/assets/icons/laptop.svg" width="28" align="left">&nbsp;<b>One Mac is enough</b><br>Run VMs on the Mac you're using. Have a spare Mac mini or old laptop? Make it the host, and use it from your main Mac.</td>
-<td width="50%" valign="top"><img src="docs/assets/icons/vms.svg" width="28" align="left">&nbsp;<b>One-click VMs</b><br>Pick a size and go. Seven distros: Ubuntu, Debian, Fedora, AlmaLinux, CentOS Stream, Arch (Intel Macs only for now) and openSUSE. Sizes follow your Mac's memory and cores.</td>
+<td width="50%" valign="top"><img src="docs/assets/icons/vms.svg" width="28" align="left">&nbsp;<b>One-click VMs</b><br>Pick a size and go. Eight distros: Ubuntu, Debian, Fedora, AlmaLinux, CentOS Stream, openSUSE, Kali Linux and Arch (Intel Macs only for now). Sizes follow your Mac's memory and cores.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/snapshot.svg" width="28" align="left">&nbsp;<b>Snapshots</b><br>Save a VM's state before anything risky. They're APFS clones, so they take almost no space until the VM changes.</td>

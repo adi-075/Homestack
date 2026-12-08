@@ -255,7 +255,10 @@ def unpack(path: Path, dest: Path) -> None:
 
 
 # -- standard disk images (cloud images, VirtualBox, VMware, Hyper-V) ----------------------
-IMAGE_EXTS = (".qcow2", ".img", ".raw", ".vmdk", ".vdi", ".vhdx", ".vhd", ".ova")
+IMAGE_EXTS = (".qcow2", ".img", ".raw", ".vmdk", ".vdi", ".vhdx", ".vhd", ".ova",
+              ".tar.xz", ".tar.gz", ".tgz", ".txz")  # tarballs: one disk inside (Kali, Debian, Google cloud images)
+TARBALL_EXTS = (".tar.xz", ".tar.gz", ".tgz", ".txz")
+DISK_IN_TAR = (".raw", ".img", ".qcow2")
 IMAGE_FORMATS = ("qcow2", "raw", "vmdk", "vdi", "vhdx", "vpc")
 # VMDK descriptors can point at other files ("extents"); only single-file kinds are allowed.
 SAFE_VMDK_TYPES = ("monolithicSparse", "streamOptimized")
@@ -265,7 +268,8 @@ EFI_SCAN_BYTES = 4 * 1024**3  # the EFI partition sits near the start of the dis
 
 
 def image_ext(filename: str) -> str:
-    ext = Path(filename).suffix.lower()
+    low = filename.lower()
+    ext = next((e for e in TARBALL_EXTS if low.endswith(e)), Path(low).suffix)
     if ext not in IMAGE_EXTS:
         raise DiskError("Pick a disk image: " + ", ".join(IMAGE_EXTS) + ".")
     return ext
@@ -292,6 +296,40 @@ def extract_ova(ova: Path, dest: Path, max_bytes: int) -> Path:
             return out
     except (tarfile.TarError, OSError) as e:
         raise DiskError("This isn't a valid .ova file.") from e
+
+
+def extract_tar_disk(tarball: Path, dest: Path, max_bytes: int) -> Path:
+    """Pull the one disk out of a compressed tarball (e.g. disk.raw in a cloud image .tar.xz).
+
+    The listing is checked first: plain files only, no paths that leave the folder, exactly one disk.
+    The disk is then extracted by itself with the system tar, which keeps empty space empty.
+    """
+    try:
+        with tarfile.open(tarball, "r:*") as tf:
+            members = tf.getmembers()
+    except (tarfile.TarError, OSError) as e:
+        raise DiskError("This isn't a valid .tar.xz / .tar.gz disk image.") from e
+    for m in members:
+        name = m.name[2:] if m.name.startswith("./") else m.name
+        if m.isdir() and name in ("", "."):
+            continue
+        if not m.isfile() or name.startswith("/") or ".." in Path(name).parts:
+            raise DiskError(f"Refused: unexpected item in the file ({m.name!r}).")
+    disks_in = [m for m in members if m.isfile() and m.name.lower().endswith(DISK_IN_TAR)]
+    if len(disks_in) != 1:
+        raise DiskError("Homestack imports tarballs with exactly one disk (.raw, .img or .qcow2) inside.")
+    m = disks_in[0]
+    if m.size > max_bytes:
+        raise DiskError("The disk inside is over the import limit.")
+    dest.mkdir(parents=True, exist_ok=True)
+    args = ["tar", "-xf", str(tarball), "-C", str(dest)]
+    if platform.system() == "Darwin":
+        args.insert(1, "-S")  # keep empty space empty (sparse)
+    r = subprocess.run(args + [m.name], capture_output=True, text=True, timeout=3600)
+    out = dest / (m.name[2:] if m.name.startswith("./") else m.name)
+    if r.returncode != 0 or out.is_symlink() or not out.is_file():
+        raise DiskError("Couldn't unpack the disk: " + r.stderr.strip()[-200:])
+    return out
 
 
 def probe_image(path: Path) -> dict:
