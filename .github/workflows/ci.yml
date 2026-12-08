@@ -12,18 +12,17 @@ jobs:
   agent:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install -e "agent[dev]"
       - run: pytest agent
       - run: shellcheck update.sh host/*.sh app/scripts/*.sh agent/homestack_agent/*.sh
-      - run: node --check agent/homestack_agent/web/app.js
 
   app:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swift build -c release
         working-directory: app

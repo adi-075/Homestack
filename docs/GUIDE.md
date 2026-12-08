@@ -70,6 +70,21 @@ QEMU VMs share their real screen, like a monitor plugged into the VM: VM **⋯**
 
 Apple Virtualization VMs don't have this. Use desktop VMs and **View screen** for those.
 
+## Omarchy (Arch + Hyprland)
+
+Omarchy needs real 3D graphics, which Homestack's streamed screens can't give it. UTM (free) can, so Homestack
+hands it off: **Open** → **Omarchy (in UTM)** → **Set Up Omarchy**.
+
+1. Install [UTM](https://mac.getutm.app) if you don't have it.
+2. For smooth graphics: UTM → Settings → Display → Renderer Backend → **Apple Core OpenGL**.
+3. Click **Set Up Omarchy**. Homestack downloads Omarchy's official ARM installer (about 4 GB, once), checks it
+   against Omarchy's published SHA-256, then makes and starts the VM in UTM (QEMU, GPU display, 64 GB disk).
+   macOS asks once whether Homestack may control UTM.
+4. Follow Omarchy's installer in UTM's window. When it's done, shut down, clear the VM's CD/DVD drive in UTM,
+   and start it again.
+
+The VM belongs to UTM from then on. Only on Macs with 16 GB+ memory and 8+ cores (not a plain M1).
+
 ## Snapshots (save and undo)
 
 - **Save:** VM **⋯** → **Take snapshot**. Do this before anything risky.

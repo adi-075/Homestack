@@ -6,6 +6,7 @@ import SwiftUI
 enum MainSelection: Hashable {
     case vm(String)
     case host
+    case omarchy
 }
 
 /// The Homestack window: your VMs on the left, the one you picked on the right.
@@ -63,6 +64,10 @@ struct MainView: View {
                 Label("Storage & memory", systemImage: "internaldrive")
                     .tag(MainSelection.host)
             }
+            Section("More") {
+                Label("Omarchy (in UTM)", systemImage: "sparkles")
+                    .tag(MainSelection.omarchy)
+            }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
@@ -98,6 +103,8 @@ struct MainView: View {
                 }
             case .host?:
                 HostView()
+            case .omarchy?:
+                OmarchyView(setup: state.omarchy)
             case nil:
                 Placeholder(symbol: "shippingbox", title: state.isOnline ? "No VMs yet" : "Connecting…",
                             text: state.isOnline ? "Make one in about a minute." : "") {
@@ -112,7 +119,7 @@ struct MainView: View {
     /// Keep a VM picked: the first one when nothing is, and a neighbour when the picked one is deleted.
     private func pickDefault() {
         if case .vm(let name)? = selection, state.vms.contains(where: { $0.name == name }) { return }
-        if selection == .host { return }
+        if selection == .host || selection == .omarchy { return }
         selection = state.vms.first.map { .vm($0.name) }
     }
 
@@ -516,6 +523,107 @@ struct HostView: View {
             if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
             Spacer()
             Text(String(format: "%.1f GB", gib)).monospacedDigit().foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Omarchy, handed off to UTM
+
+struct OmarchyView: View {
+    @ObservedObject var setup: OmarchySetup
+    @LocalState private var utmInstalled = OmarchySetup.utmInstalled
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    Image(systemName: "sparkles").font(.system(size: 30)).foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Omarchy").font(.title2.weight(.semibold))
+                        Text("Arch Linux with Hyprland, by DHH. Runs in UTM.").foregroundStyle(.secondary)
+                    }
+                }
+                Text("Omarchy needs real 3D graphics. UTM, a free VM app, draws the VM with your Mac's GPU, which "
+                     + "Homestack's streamed screens can't. Homestack downloads Omarchy's official installer, checks it "
+                     + "against Omarchy's published checksum, then makes and starts the VM in UTM. After that it's a UTM VM.")
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !OmarchySetup.macIsBigEnough {
+                    Label("Needs a Mac with 16 GB+ memory and 8+ cores, newer than a plain M1.",
+                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                } else {
+                    GroupBox {
+                        VStack(alignment: .leading, spacing: 10) {
+                            step(1, done: utmInstalled, "Install UTM (free)") {
+                                if !utmInstalled {
+                                    Button("Get UTM") { NSWorkspace.shared.open(URL(string: "https://mac.getutm.app")!) }
+                                    Button("I installed it") { utmInstalled = OmarchySetup.utmInstalled }
+                                }
+                            }
+                            step(2, done: false, "For smooth graphics: UTM → Settings → Display → Renderer Backend → "
+                                 + "Apple Core OpenGL") { EmptyView() }
+                            step(3, done: isDone, "Set up Omarchy (about 4 GB download, once)") {
+                                Button("Set Up Omarchy") { Task { await setup.run() } }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(!utmInstalled || setup.isWorking)
+                            }
+                        }
+                        .padding(6)
+                    }
+                    status
+                }
+
+                Text("Want one click instead? Omarchy's own Try Omarchy app for Mac works too.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Open Try Omarchy's page") {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/omacom/try-omarchy/releases/latest")!)
+                }
+                .buttonStyle(.link)
+            }
+            .padding(20)
+            .frame(maxWidth: 780, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .onAppear { utmInstalled = OmarchySetup.utmInstalled }
+    }
+
+    private var isDone: Bool { if case .done = setup.phase { return true } else { return false } }
+
+    @ViewBuilder
+    private var status: some View {
+        switch setup.phase {
+        case .idle:
+            EmptyView()
+        case .working(let text, let progress):
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(text).foregroundStyle(.blue)
+                }
+                if let progress { ProgressView(value: progress).frame(maxWidth: 360) }
+            }
+        case .done(let name):
+            VStack(alignment: .leading, spacing: 6) {
+                Label("\(name) is starting in UTM.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Text("Follow Omarchy's installer in UTM's window (about 5 minutes). When it's done, shut the VM down, "
+                     + "remove the installer in UTM (the VM's CD/DVD drive → Clear), then start it again. "
+                     + "The installer stays in your Downloads folder; delete it when you're done.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        case .failed(let why):
+            Label(why, systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }
+    }
+
+    private func step<Actions: View>(_ n: Int, done: Bool, _ text: String,
+                                     @ViewBuilder actions: () -> Actions) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: done ? "checkmark.circle.fill" : "\(n).circle")
+                .foregroundStyle(done ? Color.green : Color.secondary)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            actions()
         }
     }
 }

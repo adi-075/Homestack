@@ -141,6 +141,10 @@ Desktops are heavy, so they need 16 GB+ memory and 8+ cores. On smaller Macs, se
 Homestack checks the file and gives the VM your own keys and limits. The system inside is still theirs, so only
 import files from people you trust. <a href="docs/SHARING.md">Details →</a>
 </details>
+<details><summary><b>Can I run Omarchy (Arch + Hyprland)?</b></summary>
+Yes, through UTM, which gives it real 3D graphics. Homestack downloads and checks the official installer and sets
+up the VM in UTM for you. <a href="docs/GUIDE.md#omarchy-arch--hyprland">How →</a>
+</details>
 <details><summary><b>Windows or macOS VMs?</b></summary>
 Not yet. Linux only.
 </details>

@@ -37,6 +37,7 @@ final class AppState: ObservableObject {
     @Published var hasToken: Bool = Keychain.readToken() != nil
 
     let tunnel = TunnelManager()
+    let omarchy = OmarchySetup()  // the hand-off to UTM; kept here so its progress survives the window
 
     /// Do the VMs run on this Mac? Then the app talks to the agent directly (no SSH tunnel,
     /// no pairing), using the host token from the Keychain. Re-checked when the menu opens,

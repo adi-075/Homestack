@@ -12,7 +12,7 @@ jobs:
   release:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the app (checks that it compiles)
         run: swift build -c release
         working-directory: app

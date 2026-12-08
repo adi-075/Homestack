@@ -13,6 +13,9 @@ and versions follow [Semantic Versioning](https://semver.org).
   import leftovers, and one button to free what isn't needed. VMs and snapshots are never touched. Leftovers
   from interrupted imports are also cleared when the agent starts.
 - **Desktop VMs open their screen after Start**, not just after they're made.
+- **Omarchy, set up in UTM** (window → **Omarchy (in UTM)**): Homestack downloads Omarchy's official ARM
+  installer, checks its SHA-256, then makes and starts a GPU-accelerated VM in UTM. Omarchy's Hyprland needs
+  3D graphics, which UTM can give it. Macs with 16 GB+ and 8+ cores only.
 - **Remote Desktop for desktop VMs:** with FreeRDP installed (`brew install freerdp`), desktops open over RDP,
   already logged in: smoother than VNC, no tearing, and the desktop resizes to your window. Falls back to
   Windows App or Jump Desktop, then Screen Sharing. VNC's screen is now 16:10 to match Mac screens.
@@ -84,8 +87,11 @@ and versions follow [Semantic Versioning](https://semver.org).
 - Smoother menu and window: they redraw only when something really changed, and the home-network check runs
   at most once a minute instead of on every refresh.
 
+- GitHub Actions updated (checkout v7, setup-python v7). CodeQL no longer scans JavaScript (there is none left).
+
 ### Removed
 - The Resource Monitor window (its graphs are now in the Homestack window).
+- The web dashboard: the app window does everything it did, and more.
 
 ## [0.6.0] - 2026-12-07
 
