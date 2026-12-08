@@ -195,26 +195,6 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
         )
         return resp
 
-    if not local:
-        # Tiny web dashboard (static files, no build step). Reach it only through the SSH tunnel.
-        from importlib import resources
-
-        from fastapi.responses import HTMLResponse, Response
-
-        web = resources.files("homestack_agent").joinpath("web")
-
-        @app.get("/", response_class=HTMLResponse)
-        def dashboard():
-            return web.joinpath("index.html").read_text()
-
-        @app.get("/app.js")
-        def dashboard_js():
-            return Response(web.joinpath("app.js").read_text(), media_type="text/javascript")
-
-        @app.get("/style.css")
-        def dashboard_css():
-            return Response(web.joinpath("style.css").read_text(), media_type="text/css")
-
     A = [Depends(auth)]
 
     @app.get("/v1/health")
@@ -402,6 +382,14 @@ def create_app(service: Service, local: bool = False) -> FastAPI:
             raise HTTPException(400, "The upload was empty.")
         return service.import_image(path, name, cpus, memory_gib, disk_gib, engine=engine,
                                     shared_network=shared_network).to_dict()
+
+    @app.get("/v1/storage", dependencies=A)
+    def storage():
+        return service.storage()
+
+    @app.post("/v1/storage/clean", status_code=202, dependencies=A)
+    def clean_storage():
+        return service.clean_storage().to_dict()
 
     @app.get("/v1/schedules", dependencies=A)
     def schedules():

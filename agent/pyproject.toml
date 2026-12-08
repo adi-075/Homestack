@@ -32,7 +32,7 @@ homestack = "homestack_agent.ctl:main"
 include = ["homestack_agent*"]
 
 [tool.setuptools.package-data]
-homestack_agent = ["bootstrap.sh", "update.sh", "web/*"]
+homestack_agent = ["bootstrap.sh", "update.sh"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

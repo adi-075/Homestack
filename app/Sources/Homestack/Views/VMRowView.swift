@@ -3,7 +3,6 @@ import SwiftUI
 
 struct VMRowView: View {
     @EnvironmentObject var state: AppState
-    @Environment(\.openWindow) private var openWindow
     let vm: VM
     let job: Job?
 
@@ -84,6 +83,18 @@ struct VMRowView: View {
             Button { Task { await state.start(vm) } } label: { Image(systemName: "play.fill") }
                 .help("Start")
         }
+        VMMoreMenu(vm: vm, job: job)
+    }
+}
+
+/// Everything you can do with a VM, in one menu. Used by the menu bar rows and the main window.
+struct VMMoreMenu: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.openWindow) private var openWindow
+    let vm: VM
+    let job: Job?
+
+    var body: some View {
         Menu {
             if vm.isDesktop {
                 Button("View screen") { Task { await state.openDesktop(vm) } }

@@ -193,6 +193,7 @@ def cmd_serve(args) -> int:
         handlers=[logging.StreamHandler(), logging.FileHandler(cfg.state_dir / "agent.log")],
     )
     service = Service(cfg)
+    service.tidy()
     Scheduler(service).start()
     # Existing VMs: open their folders to the owner (read-only) for Show in Finder. In the
     # background, so the agent answers right away.

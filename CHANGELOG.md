@@ -6,9 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
-- **A new web dashboard:** host stats, a card per VM with its distro, live CPU graph and memory, progress while
-  VMs are made (including downloads), a full New VM form (distros, desktops, hostname, sizes), snapshots,
-  updates, keep-awake, recent activity with error reasons, and schedules. Light and dark, no frameworks.
+- **The Homestack window** (menu → **Open**): VMs on the left; on the right, **Open Screen**, Terminal, Start/Stop,
+  live CPU and memory, network details (SSH command, hostname, shared-network name), ports and snapshots.
+  Homestack shows a Dock icon only while it's open. It replaces the Resource Monitor window.
+- **See and free disk space** (window → **Storage & memory**): space per VM, downloaded distro images, exports and
+  import leftovers, and one button to free what isn't needed. VMs and snapshots are never touched. Leftovers
+  from interrupted imports are also cleared when the agent starts.
+- **Desktop VMs open their screen after Start**, not just after they're made.
 - **Remote Desktop for desktop VMs:** with FreeRDP installed (`brew install freerdp`), desktops open over RDP,
   already logged in: smoother than VNC, no tearing, and the desktop resizes to your window. Falls back to
   Windows App or Jump Desktop, then Screen Sharing. VNC's screen is now 16:10 to match Mac screens.
@@ -77,6 +81,11 @@ and versions follow [Semantic Versioning](https://semver.org).
 - Snapshots, restore, clones and `.hsvm` export now work with Lima 2.1+, which keeps a VM's disk in one file
   instead of two. They failed on VMs made with Lima 2.1 or newer.
 - Arch Linux is hidden on Apple Silicon Macs: Lima's Arch image doesn't boot there, so creating it always failed.
+- Smoother menu and window: they redraw only when something really changed, and the home-network check runs
+  at most once a minute instead of on every refresh.
+
+### Removed
+- The Resource Monitor window (its graphs are now in the Homestack window).
 
 ## [0.6.0] - 2026-12-07
 

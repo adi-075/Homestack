@@ -103,7 +103,8 @@ The project is in an iCloud-synced folder. Move it to `~/Developer`.
 ## Snapshots, clones and sharing
 
 **"Not enough free space to take a snapshot"**
-Homestack keeps free space for macOS. Delete old snapshots (VM ⋯ → Snapshots…) or exports, or free up disk.
+Homestack keeps free space for macOS. Open the Homestack window → **Storage & memory** → **Free Up…** (cached
+downloads and old exports), or delete old snapshots.
 
 **Snapshots use more space than expected**
 They're APFS clones: free at first, then they grow as the VM changes. Old automatic snapshots are pruned

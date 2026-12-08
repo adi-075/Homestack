@@ -1,6 +1,8 @@
 # How to use Homestack
 
-Everything happens from the Homestack icon in your menu bar. Each VM is one row with a few buttons and a **⋯** menu.
+Click the Homestack icon in your menu bar. Each VM is one row with a few buttons and a **⋯** menu.
+For more room, click **Open**: the Homestack window lists your VMs on the left. Pick one to open its screen or a
+terminal, and to see its live CPU and memory, network details, ports and snapshots.
 
 ## The basics
 
@@ -14,6 +16,7 @@ Everything happens from the Homestack icon in your menu bar. Each VM is one row 
 | See its files in Finder | VM **⋯** → **Show in Finder** (on the Mac that runs your VMs; read-only) |
 | Change its hostname | Type one in **Hostname** when creating, or later: VM **⋯** → **Change hostname…** |
 | Keep it from stopping on its own | VM **⋯** → **Keep awake (no auto-stop)** (a cup icon shows) |
+| Free up disk space | **Open** → **Storage & memory** → **Free Up…** (removes downloads and exports; never VMs) |
 
 Stopped VMs use no memory. Homestack stops a VM by itself after 30 idle minutes (nobody logged in, low CPU), and
 when the Mac runs critically low on memory. **Keep awake** turns both off for that VM.

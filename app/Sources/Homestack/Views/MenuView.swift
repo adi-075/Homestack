@@ -116,15 +116,7 @@ struct MenuView: View {
         }
     }
 
-    /// VMs being made that don't exist yet (Kali downloads first, imports unpack first), so the
-    /// menu shows them from the first second instead of looking idle.
-    private var upcoming: [(name: String, job: Job)] {
-        let have = Set(state.vms.map(\.name))
-        return state.pending
-            .filter { !have.contains($0.key) && ["create", "import"].contains($0.value.action) && !$0.value.isFinished }
-            .map { (name: $0.key, job: $0.value) }
-            .sorted { $0.name < $1.name }
-    }
+    private var upcoming: [(name: String, job: Job)] { state.upcomingVMs }
 
     private var vmList: some View {
         VStack(spacing: 6) {
@@ -144,9 +136,9 @@ struct MenuView: View {
                 .disabled(!state.isOnline)
             Button { open("schedules") } label: { Label("Schedules", systemImage: "calendar.badge.clock") }
                 .disabled(!state.isOnline)
-            Button { open("monitor") } label: { Image(systemName: "chart.xyaxis.line") }
-                .disabled(!state.isOnline)
-                .help("Resource monitor")
+            Button { open("main") } label: { Label("Open", systemImage: "macwindow") }
+                .disabled(!state.isConfigured)
+                .help("Open the Homestack window")
             Spacer()
             Menu {
                 Button("Import a VM (.hsvm)…") { state.importVM() }
@@ -156,8 +148,6 @@ struct MenuView: View {
                 Button("Install updates on all running VMs") { Task { await state.updateAll(reboot: false) } }
                     .disabled(!state.isOnline)
                 Divider()
-                Button("Web dashboard") { state.openDashboard() }
-                    .disabled(!state.isOnline)
                 if state.isHost {
                     Button("Host tools…") { open("host") }
                 }

@@ -4,7 +4,7 @@ Homestack has four parts. Each one is small and does one job.
 
 | Part | Where | Language | Job |
 |---|---|---|---|
-| **App** (`app/`) | Every Mac you use | Swift, SwiftUI, Charts | Menu bar UI. When VMs run on the same Mac it talks to the agent directly; otherwise through an SSH tunnel to the host Mac. |
+| **App** (`app/`) | Every Mac you use | Swift, SwiftUI, Charts | Menu bar and one app window. When VMs run on the same Mac it talks to the agent directly; otherwise through an SSH tunnel to the host Mac. |
 | **Agent** (`agent/`) | Host Mac, as user `vmhost` | Python (FastAPI) | Runs VMs through Lima: snapshots, clones, export/import, commands, schedules, usage, idle stop. |
 | **Host scripts** (`host/`) | Host Mac | Bash | Install (`--local` for same-Mac), check, repair, update, uninstall. |
 | **MCP server** (`mcp/`) | The Mac you use | Python (stdlib only) | Lets AI tools call the agent over stdio. Reaches the agent directly or through its own SSH tunnel. |
