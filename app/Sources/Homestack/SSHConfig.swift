@@ -174,10 +174,13 @@ enum Connect {
         }
     }
 
+    /// The command that opens a shell in the VM from this Mac's Terminal.
+    static func command(_ vm: VM) -> String {
+        SSHConfig.includeInstalled ? "ssh \(vm.hostAlias)" : "ssh -F '\(SSHConfig.managedFile.path)' \(vm.hostAlias)"
+    }
+
     static func copyCommand(_ vm: VM) {
         NSPasteboard.general.clearContents()
-        let cmd = SSHConfig.includeInstalled ? "ssh \(vm.hostAlias)"
-            : "ssh -F '\(SSHConfig.managedFile.path)' \(vm.hostAlias)"
-        NSPasteboard.general.setString(cmd, forType: .string)
+        NSPasteboard.general.setString(command(vm), forType: .string)
     }
 }

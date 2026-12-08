@@ -9,7 +9,7 @@ keeps macOS as macOS. Here's how your habits translate.
 | Create VM wizard | Menu bar → **New VM** (or `homestack create`) |
 | KVM / QEMU | **Apple Virtualization** (default, fastest) or **QEMU**, chosen per VM |
 | Console (noVNC) | Desktop VMs: **Screen Sharing**. Servers: Terminal or VS Code |
-| Web UI on :8006 | Menu bar app, plus an optional one-page dashboard behind your SSH tunnel |
+| Web UI on :8006 | The Homestack window, plus the menu bar for quick actions |
 | `qm list`, `qm start` | `homestack ls`, `homestack start` |
 | Summary graphs | Per-VM CPU sparkline in the menu, `homestack top` on the host |
 | Scheduled tasks / cron | Built-in schedules: create, start, stop, delete or update, once or on chosen days |

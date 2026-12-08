@@ -80,7 +80,7 @@ Found a bug? [Open an issue](https://github.com/adi-075/Homestack/issues/new/cho
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/ai.svg" width="28" align="left">&nbsp;<b>Built for AI tools (MCP)</b><br>A dependency-free MCP server lets Claude Code, Claude Desktop, Cursor and others drive your VMs, with destructive actions flagged. <a href="docs/MCP.md">Set up →</a></td>
-<td valign="top"><img src="docs/assets/icons/monitor.svg" width="28" align="left">&nbsp;<b>Resource monitor</b><br>Live CPU history and memory per VM, the host's memory budget, free disk and snapshot space, in one window.</td>
+<td valign="top"><img src="docs/assets/icons/monitor.svg" width="28" align="left">&nbsp;<b>One window for everything</b><br>Your VMs on the left; screen, terminal, live CPU and memory, network, ports and snapshots on the right. See what uses disk space and free it in one click.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/network.svg" width="28" align="left">&nbsp;<b>Networking that stays safe</b><br>VMs on the shared network reach each other by name (<code>lima-db.internal</code>). Your home network stays blocked. Forward any VM port to <code>localhost</code> in one click.</td>
@@ -141,6 +141,10 @@ Desktops are heavy, so they need 16 GB+ memory and 8+ cores. On smaller Macs, se
 Homestack checks the file and gives the VM your own keys and limits. The system inside is still theirs, so only
 import files from people you trust. <a href="docs/SHARING.md">Details →</a>
 </details>
+<details><summary><b>Can I run Omarchy (Arch + Hyprland)?</b></summary>
+Yes, through UTM, which gives it real 3D graphics. Homestack downloads and checks the official installer and sets
+up the VM in UTM for you. <a href="docs/GUIDE.md#omarchy-arch--hyprland">How →</a>
+</details>
 <details><summary><b>Windows or macOS VMs?</b></summary>
 Not yet. Linux only.
 </details>
@@ -151,7 +155,7 @@ Not yet. Linux only.
 
 ## Roadmap
 
-- [x] Same-Mac setup, snapshots, clones, sharing, MCP server, resource monitor
+- [x] Same-Mac setup, snapshots, clones, sharing, MCP server, app window
 - [x] Tailscale access, automatic updates, desktop choices
 - [ ] WireGuard mode (built, being tested)
 - [ ] Save and resume a running VM's memory

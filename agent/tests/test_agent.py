@@ -332,19 +332,16 @@ def test_disk_budget(client):
     assert r.status_code == 409 and "Disk budget" in r.json()["detail"]
 
 
-# -- CLI socket app & dashboard ---------------------------------------------------------------------
+# -- CLI socket app ------------------------------------------------------------------------------
 def test_local_app_needs_no_token(env):
     local = TestClient(create_app(Service(env["cfg"]), local=True))
     assert local.get("/v1/vms").status_code == 200
-    assert local.get("/").status_code == 404  # no dashboard on the CLI socket
+    assert local.get("/").status_code == 404
 
 
-def test_dashboard(client):
+def test_no_web_pages(client):
     c, _ = client
-    r = TestClient(c.app).get("/")
-    assert r.status_code == 200 and "Homestack" in r.text
-    assert "default-src 'none'" in r.headers["content-security-policy"]
-    assert TestClient(c.app).get("/app.js").headers["content-type"].startswith("text/javascript")
+    assert TestClient(c.app).get("/").status_code == 404  # the API only; no web dashboard
 
 
 def test_ctl(env, monkeypatch, capsys):
@@ -1103,3 +1100,39 @@ def test_desktop_setup_adds_rdp_on_localhost(client, env):
     wait_job(c, c.headers, r.json()["id"])
     script = (env["tmp"] / "lima.json.bootstrap").read_text()
     assert "xrdp xorgxrdp" in script and "port=tcp://127.0.0.1:3389" in script
+
+
+# -- storage: see it, free it without touching VMs ---------------------------------------------------
+def test_storage_and_clean(client, env, monkeypatch, tmp_path):
+    import os
+    from pathlib import Path
+    c, svc = client
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    cache = tmp_path / "home" / "Library" / "Caches" / "lima" / "download"
+    cache.mkdir(parents=True)
+    (cache / "ubuntu.img").write_bytes(os.urandom(12 * 1024 * 1024))
+    wait_job(c, None, create(c, "keep1", mem=1).json()["id"])
+    _write_disk(svc, "keep1", b"precious")
+    (svc.cfg.state_dir / "exports").mkdir(parents=True, exist_ok=True)
+    (svc.cfg.state_dir / "exports" / "old.hsvm").write_bytes(os.urandom(12 * 1024 * 1024))
+    st = c.get("/v1/storage").json()
+    assert st["downloads_gib"] > 0 and st["exports_gib"] > 0 and st["vms"][0]["name"] == "keep1"
+    j = wait_job(c, None, c.post("/v1/storage/clean").json()["id"])
+    assert j["state"] == "done", j
+    assert not (cache / "ubuntu.img").exists()
+    assert not any((svc.cfg.state_dir / "exports").iterdir())
+    assert _disk(svc, "keep1") == b"precious"  # VMs are never touched
+
+
+def test_tidy_drops_old_import_leftovers(client):
+    import os
+    import time as _t
+    c, svc = client
+    d = svc.cfg.state_dir / "imports"
+    d.mkdir(parents=True, exist_ok=True)
+    old, new = d / "image-old.qcow2", d / "image-new.qcow2"
+    old.write_bytes(b"a")
+    new.write_bytes(b"b")
+    os.utime(old, (_t.time() - 7200, _t.time() - 7200))
+    svc.tidy()
+    assert not old.exists() and new.exists()  # an upload in progress is left alone

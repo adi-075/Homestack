@@ -37,6 +37,7 @@ final class AppState: ObservableObject {
     @Published var hasToken: Bool = Keychain.readToken() != nil
 
     let tunnel = TunnelManager()
+    let omarchy = OmarchySetup()  // the hand-off to UTM; kept here so its progress survives the window
 
     /// Do the VMs run on this Mac? Then the app talks to the agent directly (no SSH tunnel,
     /// no pairing), using the host token from the Keychain. Re-checked when the menu opens,
@@ -52,8 +53,10 @@ final class AppState: ObservableObject {
     }
     @Published var hostReachable = false
     @Published var hostInfo: HostInfo?
+    private var homeCheck: (host: String, home: Bool, at: Date)?
     @Published var focusVM: String?              // VM picked for the Snapshots / Ports windows
-    @Published var monitorVisible = false
+    @Published private(set) var windowVisible = false  // the main Homestack window
+    @Published var storage: StorageInfo?
     @Published var busy: String?                 // e.g. "Uploading web1.hsvm…"
     var forwards: [String: Process] = [:]        // "vm:port" -> ssh -L process
     var forwardPorts: [String: Int] = [:]        // "vm:port" -> local port on this Mac
@@ -154,11 +157,33 @@ final class AppState: ObservableObject {
         scheduleIdleClose()
     }
 
+    /// The main window works like the menu: live while it's open, quiet when it's closed.
+    /// It also gives Homestack a Dock icon and app menu while it's open.
+    func windowOpened() {
+        guard !windowVisible else { return }
+        windowVisible = true
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        recheckHost()
+        idleCloseTask?.cancel()
+        if !isHost { ensureConnected() }
+        startPolling()
+    }
+
+    func windowClosed() {
+        guard windowVisible else { return }
+        windowVisible = false
+        NSApp.setActivationPolicy(.accessory)
+        scheduleIdleClose()
+    }
+
+    private var isLooking: Bool { menuVisible || windowVisible }
+
     private func scheduleIdleClose() {
         idleCloseTask?.cancel()
         idleCloseTask = Task { [weak self, idleClose] in
             try? await Task.sleep(nanoseconds: idleClose * 1_000_000_000)
-            guard let self, !Task.isCancelled, !self.menuVisible, !self.monitorVisible, self.pending.isEmpty,
+            guard let self, !Task.isCancelled, !self.menuVisible, !self.windowVisible, self.pending.isEmpty,
                   self.forwards.values.allSatisfy({ !$0.isRunning }) else { return }
             self.tunnel.stop()
         }
@@ -167,12 +192,24 @@ final class AppState: ObservableObject {
     private func networkChanged(signature: String) {
         defer { lastPathSignature = signature }
         guard !lastPathSignature.isEmpty, signature != lastPathSignature else { return }
-        guard tunnel.isActive || menuVisible else { return }
+        guard tunnel.isActive || isLooking else { return }
         tunnel.stop()
-        if menuVisible || !pending.isEmpty { ensureConnected() }
+        if isLooking || !pending.isEmpty { ensureConnected() }
     }
 
     // MARK: routing
+
+    /// Whether the host Mac answered on the home network, checked at most once a minute
+    /// (each check can take a second when you're away from home).
+    private func atHome() async -> Bool {
+        if let c = homeCheck, -c.at.timeIntervalSinceNow < 60, c.host == lanHost { return c.home }
+        var home = false
+        if TunnelManager.isSafeHost(lanHost) {
+            home = await Reach.canConnect(host: lanHost, port: 22, timeout: 1.0)
+        }
+        homeCheck = (lanHost, home, Date())
+        return home
+    }
 
     /// Picks how to reach the host Mac right now. WireGuard mode goes direct when you're home.
     func resolveJump() async -> SSHConfig.Jump? {
@@ -182,7 +219,7 @@ final class AppState: ObservableObject {
             route = "home network"
             return SSHConfig.Jump(hostName: lanHost, hostKey: key)
         case .wireguard:
-            if await Reach.canConnect(host: lanHost, port: 22, timeout: 1.2) {
+            if await atHome() {
                 route = "home network"
                 return SSHConfig.Jump(hostName: lanHost, hostKey: key)
             }
@@ -190,7 +227,7 @@ final class AppState: ObservableObject {
             return SSHConfig.Jump(hostName: "10.66.0.1", hostKey: key)
         case .tailscale:
             // At home, go straight over the local network; anywhere else, through Tailscale.
-            if TunnelManager.isSafeHost(lanHost), await Reach.canConnect(host: lanHost, port: 22, timeout: 1.0) {
+            if await atHome() {
                 route = "home network"
                 return SSHConfig.Jump(hostName: lanHost, hostKey: key)
             }
@@ -263,11 +300,13 @@ final class AppState: ObservableObject {
                     if self.pending.isEmpty { await self.refresh() }  // a job just finished
                 }
                 tick += 1
-                // Fast while jobs run, slow while the menu is open, stop otherwise.
+                // Fast while jobs run, every 5 s with the window open (live CPU), 10 s with only the
+                // menu open, stop otherwise.
                 if !self.pending.isEmpty {
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
-                } else if self.menuVisible {
-                    try? await Task.sleep(nanoseconds: self.isOnline ? 10_000_000_000 : 1_000_000_000)
+                } else if self.isLooking {
+                    let wait: UInt64 = !self.isOnline ? 1 : (self.windowVisible ? 5 : 10)
+                    try? await Task.sleep(nanoseconds: wait * 1_000_000_000)
                 } else {
                     self.scheduleIdleClose()
                     return
@@ -294,9 +333,13 @@ final class AppState: ObservableObject {
             async let schedulesReq = client.schedules()
             async let hostReq = client.host()
             async let jobsReq = client.jobs()
-            vms = try await vmsReq
-            schedules = try await schedulesReq
-            hostInfo = try await hostReq
+            // Only publish real changes: every assignment redraws the menu and the window.
+            let newVMs = try await vmsReq
+            if newVMs != vms { vms = newVMs }
+            let newSchedules = try await schedulesReq
+            if newSchedules != schedules { schedules = newSchedules }
+            let newHost = try await hostReq
+            if newHost != hostInfo { hostInfo = newHost }
             adoptRunningJobs((try? await jobsReq) ?? [])
             if !isHost { await updateSSHConfig() }
             await updatePending(client)
@@ -312,6 +355,7 @@ final class AppState: ObservableObject {
             if case .failed(let msg) = tunnel.state {
                 lastError = hint(for: msg)
             }
+            homeCheck = nil  // the network may have changed: check the route again next time
             // While connecting, stay quiet.
         }
     }
@@ -351,13 +395,23 @@ final class AppState: ObservableObject {
                 pending[name] = nil
                 if j.state == "failed" {
                     let why = j.error ?? "unknown error"
-                    jobFailure = j.action == "create"
-                        ? "Couldn't create \(name), so Homestack removed it. Reason: \(why)"
-                        : "\(j.action.capitalized) \(name) failed: \(why)"
+                    if j.action == "create" {
+                        jobFailure = "Couldn't create \(name), so Homestack removed it. Reason: \(why)"
+                    } else if name.isEmpty {
+                        jobFailure = "\(j.action.capitalized) failed: \(why)"
+                    } else {
+                        jobFailure = "\(j.action.capitalized) \(name) failed: \(why)"
+                    }
+                }
+                if j.action == "clean" {
+                    if j.state == "done" { lastError = nil; cleanResult = j.result?.freedGib }
+                    Task { await loadStorage() }
                 }
                 if j.action == "delete" && j.state == "done" { SSHConfig.forgetHostKey(alias: "hs-\(name)") }
-                // A new desktop VM is ready: open its screen right away.
-                if j.action == "create" && j.state == "done", let vm = vms.first(where: { $0.name == name }), vm.isDesktop {
+                // A new desktop VM is ready, or one you started is up: open its screen right away.
+                let opened = j.action == "start" && openAfterStart.remove(name) != nil
+                if (j.action == "create" || opened) && j.state == "done",
+                   let vm = vms.first(where: { $0.name == name }), vm.isDesktop {
                     Task { await openDesktop(vm) }
                 }
             } else {
@@ -388,7 +442,25 @@ final class AppState: ObservableObject {
 
     // MARK: actions
 
-    func start(_ vm: VM) async { await run(vm.name) { try await $0.start(vm.name) } }
+    /// Desktop VMs started from Homestack open their screen as soon as they're up.
+    private var openAfterStart: Set<String> = []
+
+    func start(_ vm: VM) async {
+        if vm.isDesktop { openAfterStart.insert(vm.name) }
+        await run(vm.name) { try await $0.start(vm.name) }
+        if pending[vm.name] == nil { openAfterStart.remove(vm.name) }  // didn't start
+    }
+
+    /// VMs being made that don't exist yet (Kali downloads first, imports unpack first), so they
+    /// show from the first second instead of looking idle.
+    var upcomingVMs: [(name: String, job: Job)] {
+        let have = Set(vms.map(\.name))
+        return pending
+            .filter { !$0.key.isEmpty && !have.contains($0.key) && ["create", "import"].contains($0.value.action)
+                && !$0.value.isFinished }
+            .map { (name: $0.key, job: $0.value) }
+            .sorted { $0.name < $1.name }
+    }
 
     /// Install updates inside a VM. reboot: restart it afterwards if the update needs it.
     func update(_ vm: VM, reboot: Bool) async { await run(vm.name) { try await $0.update(vm.name, reboot: reboot) } }
@@ -676,17 +748,33 @@ final class AppState: ObservableObject {
         desktopTunnels = [:]
     }
 
-    /// Opens the tiny web dashboard through the tunnel. The token rides in the URL fragment,
-    /// which browsers never send to the server; the page removes it right away.
-    func openDashboard() {
-        let token = isHost ? Keychain.readHostToken() : Keychain.readToken()
-        let port = isHost ? remotePort : localPort
-        guard isOnline, let token,
-              let url = URL(string: "http://127.0.0.1:\(port)/#token=\(token)") else {
-            lastError = "Connect first (open the menu), then try again."
-            return
-        }
-        NSWorkspace.shared.open(url)
+    // MARK: storage
+
+    /// Space freed by the last clean-up, shown once in the Storage view.
+    @Published var cleanResult: Double?
+
+    func loadStorage() async {
+        guard let client else { return }
+        if let s = try? await client.storage(), s != storage { storage = s }
+    }
+
+    /// Frees cached downloads, old exports and import leftovers on the host Mac. VMs and
+    /// snapshots are never touched. Runs as a job, like everything else that takes a while.
+    func cleanStorage() async {
+        guard let client else { return }
+        let alert = NSAlert()
+        alert.messageText = "Free up space?"
+        alert.informativeText = "Removes downloaded distro images, exported .hsvm files and leftovers from "
+            + "imports. Your VMs and snapshots aren't touched. The next new VM of a distro downloads its image again."
+        alert.addButton(withTitle: "Free Up Space")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        do {
+            cleanResult = nil
+            pending[""] = try await client.cleanStorage()
+            startPolling()
+        } catch { lastError = error.localizedDescription }
     }
 
     // MARK: guided tour helpers

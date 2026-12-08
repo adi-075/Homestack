@@ -188,6 +188,10 @@ class Lima:
         extra = [f"--timeout={wait}"] if wait and re.fullmatch(r"\d{1,3}m", wait) else []
         self._run(["start", "--tty=false", *extra, name], timeout=2400)
 
+    def prune(self) -> None:
+        """Delete Lima's cached downloads. VMs don't need them: each has its own disk."""
+        self._run(["prune"], timeout=300)
+
     def os_release(self, name: str) -> dict:
         """The VM's /etc/os-release as a dict ({} if it can't be read)."""
         self._check_name(name)

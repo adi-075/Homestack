@@ -22,6 +22,8 @@
     <true/>
     <key>NSHumanReadableCopyright</key>
     <string>MIT License</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Homestack asks UTM to make your Omarchy VM. It doesn't control any other app.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Homestack connects to your host Mac on your home network.</string>
     <key>NSAppTransportSecurity</key>

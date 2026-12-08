@@ -36,10 +36,10 @@ struct HomestackApp: App {
         }
         .windowResizability(.contentSize)
 
-        Window("Resource Monitor", id: "monitor") {
-            MonitorView().environmentObject(state)
+        Window("Homestack", id: "main") {
+            MainView().environmentObject(state)
         }
-        .defaultSize(width: 640, height: 520)
+        .defaultSize(width: 920, height: 620)
 
         Window("Snapshots", id: "snapshots") {
             SnapshotsView().environmentObject(state)

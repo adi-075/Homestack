@@ -541,6 +541,74 @@ class Service:
     def _snap_root(self, name: str) -> Path:
         return self.cfg.state_dir / "snapshots" / name
 
+    # -- storage -------------------------------------------------------------------------
+    def _lima_cache(self) -> Path:
+        """Lima's download cache (distro images), in the vmhost user's Library."""
+        return Path.home() / "Library" / "Caches" / "lima"
+
+    @staticmethod
+    def _size(path: Path) -> float:
+        return round(disks.allocated_gib(path), 2) if path.exists() else 0.0
+
+    def storage(self) -> dict:
+        """Where Homestack's disk space goes. "cleanable" can be freed without touching any VM."""
+        vms = []
+        for vm in self.lima.list():
+            vms.append({"name": vm.name, "gib": self._size(self._instance_dir(vm)),
+                        "snapshots_gib": self._size(self._snap_root(vm.name))})
+        downloads = self._size(self._lima_cache()) + self._size(self.cfg.state_dir / "images")
+        exports = self._size(self._exports_dir())
+        leftovers = self._size(self._imports_dir())
+        return {
+            "vms": vms,
+            "vms_gib": round(sum(v["gib"] for v in vms), 2),
+            "snapshots_gib": round(sum(v["snapshots_gib"] for v in vms), 2),
+            "downloads_gib": round(downloads, 2),  # distro images kept so new VMs start fast
+            "exports_gib": exports,
+            "leftovers_gib": leftovers,
+            "cleanable_gib": round(downloads + exports + leftovers, 2),
+            "free_gib": round(self._free_gib(), 1),
+        }
+
+    def clean_storage(self, source: str = "api") -> Job:
+        """Free space without touching any VM or snapshot: cached distro downloads, exported
+        .hsvm files and leftovers from interrupted imports. The next new VM of a distro
+        downloads its image again (once)."""
+        if any(j.state in ("queued", "running") and j.action in ("create", "import", "export")
+               for j in self.jobs()):
+            raise ServiceError("Wait for VMs being made, imported or exported to finish first.", 409)
+
+        def work():
+            before = self.storage()["cleanable_gib"]
+            step("Removing cached downloads")
+            try:
+                self.lima.prune()
+            except LimaError:
+                shutil.rmtree(self._lima_cache() / "download", ignore_errors=True)
+            shutil.rmtree(self.cfg.state_dir / "images", ignore_errors=True)
+            step("Removing exports and leftovers")
+            for d in (self._exports_dir(), self._imports_dir()):
+                if d.exists():
+                    for p in d.iterdir():
+                        shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+            after = self.storage()["cleanable_gib"]
+            return {"freed_gib": round(max(0.0, before - after), 2)}
+
+        return self._submit("clean", "", work, source)
+
+    def tidy(self) -> None:
+        """At startup: drop leftovers from imports that were interrupted (a crash, a restart)."""
+        d = self._imports_dir()
+        if not d.exists():
+            return
+        cutoff = time.time() - 3600
+        for p in d.iterdir():
+            try:
+                if p.stat().st_mtime < cutoff:
+                    shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
     def _exports_dir(self) -> Path:
         return self.cfg.state_dir / "exports"
 

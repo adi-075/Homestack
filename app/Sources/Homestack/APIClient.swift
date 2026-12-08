@@ -86,6 +86,8 @@ struct APIClient: Sendable {
     func health() async throws -> Health { try await send("GET", "health") }
     func limits() async throws -> Limits { try await send("GET", "limits") }
     func host() async throws -> HostInfo { try await send("GET", "host") }
+    func storage() async throws -> StorageInfo { try await send("GET", "storage") }
+    func cleanStorage() async throws -> Job { try await send("POST", "storage/clean") }
     func vms() async throws -> [VM] { (try await send("GET", "vms") as VMList).vms }
     func jobs() async throws -> [Job] { (try await send("GET", "jobs") as JobList).jobs }
     func job(_ id: String) async throws -> Job { try await send("GET", "jobs/\(id)") }

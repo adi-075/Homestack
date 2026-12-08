@@ -187,6 +187,24 @@ struct JobResult: Codable, Hashable {
     let vm: String?
     let exitCode: Int?
     let checkpoint: String?
+    var freedGib: Double? = nil  // storage clean-up
+}
+
+/// Where the host Mac's disk space goes. "cleanable" frees without touching any VM.
+struct StorageInfo: Codable, Hashable {
+    struct VMSize: Codable, Hashable {
+        let name: String
+        let gib: Double
+        let snapshotsGib: Double
+    }
+    let vms: [VMSize]
+    let vmsGib: Double
+    let snapshotsGib: Double
+    let downloadsGib: Double
+    let exportsGib: Double
+    let leftoversGib: Double
+    let cleanableGib: Double
+    let freeGib: Double
 }
 
 struct Snapshot: Codable, Identifiable, Hashable {

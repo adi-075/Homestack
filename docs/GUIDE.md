@@ -1,6 +1,8 @@
 # How to use Homestack
 
-Everything happens from the Homestack icon in your menu bar. Each VM is one row with a few buttons and a **⋯** menu.
+Click the Homestack icon in your menu bar. Each VM is one row with a few buttons and a **⋯** menu.
+For more room, click **Open**: the Homestack window lists your VMs on the left. Pick one to open its screen or a
+terminal, and to see its live CPU and memory, network details, ports and snapshots.
 
 ## The basics
 
@@ -14,6 +16,7 @@ Everything happens from the Homestack icon in your menu bar. Each VM is one row 
 | See its files in Finder | VM **⋯** → **Show in Finder** (on the Mac that runs your VMs; read-only) |
 | Change its hostname | Type one in **Hostname** when creating, or later: VM **⋯** → **Change hostname…** |
 | Keep it from stopping on its own | VM **⋯** → **Keep awake (no auto-stop)** (a cup icon shows) |
+| Free up disk space | **Open** → **Storage & memory** → **Free Up…** (removes downloads and exports; never VMs) |
 
 Stopped VMs use no memory. Homestack stops a VM by itself after 30 idle minutes (nobody logged in, low CPU), and
 when the Mac runs critically low on memory. **Keep awake** turns both off for that VM.
@@ -66,6 +69,21 @@ QEMU VMs share their real screen, like a monitor plugged into the VM: VM **⋯**
   with a password.
 
 Apple Virtualization VMs don't have this. Use desktop VMs and **View screen** for those.
+
+## Omarchy (Arch + Hyprland)
+
+Omarchy needs real 3D graphics, which Homestack's streamed screens can't give it. UTM (free) can, so Homestack
+hands it off: **Open** → **Omarchy (in UTM)** → **Set Up Omarchy**.
+
+1. Install [UTM](https://mac.getutm.app) if you don't have it.
+2. For smooth graphics: UTM → Settings → Display → Renderer Backend → **Apple Core OpenGL**.
+3. Click **Set Up Omarchy**. Homestack downloads Omarchy's official ARM installer (about 4 GB, once), checks it
+   against Omarchy's published SHA-256, then makes and starts the VM in UTM (QEMU, GPU display, 64 GB disk).
+   macOS asks once whether Homestack may control UTM.
+4. Follow Omarchy's installer in UTM's window. When it's done, shut down, clear the VM's CD/DVD drive in UTM,
+   and start it again.
+
+The VM belongs to UTM from then on. Only on Macs with 16 GB+ memory and 8+ cores (not a plain M1).
 
 ## Snapshots (save and undo)
 
