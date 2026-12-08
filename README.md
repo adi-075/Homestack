@@ -84,7 +84,7 @@ Found a bug? [Open an issue](https://github.com/adi-075/Homestack/issues/new/cho
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/network.svg" width="28" align="left">&nbsp;<b>Networking that stays safe</b><br>VMs on the shared network reach each other by name (<code>lima-db.internal</code>). Your home network stays blocked. Forward any VM port to <code>localhost</code> in one click.</td>
-<td valign="top"><img src="docs/assets/icons/desktop.svg" width="28" align="left">&nbsp;<b>Servers and desktops</b><br>Open servers in Terminal or VS Code. On bigger Macs (16 GB+), add a desktop (XFCE, MATE, LXQt or KDE Plasma) in macOS Screen Sharing.</td>
+<td valign="top"><img src="docs/assets/icons/desktop.svg" width="28" align="left">&nbsp;<b>Servers and desktops</b><br>Open servers in Terminal or VS Code. On bigger Macs (16 GB+), add a desktop (XFCE, MATE, LXQt or KDE Plasma), opened over Remote Desktop with FreeRDP or in Screen Sharing.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/assets/icons/schedule.svg" width="28" align="left">&nbsp;<b>Schedules and backups</b><br>"Snapshot every night at 3", "patch on Sundays", "start lab at 9 on weekdays". Old automatic snapshots are pruned for you.</td>

@@ -436,9 +436,11 @@ class Service:
         if vm.status != "Running":
             raise ServiceError(f"Start '{name}' first.", 409)
         busy = any(j.vm == name and j.state in ("queued", "running") for j in self.jobs())
-        ready = False if busy else self.lima.ensure_screen(name)
+        up = {"vnc": False, "rdp": False} if busy else self.lima.ensure_screen(name)
         return {"name": vm.name, "vnc_port": 5901, "vnc_password": meta.get("vnc_password", ""),
-                "ready": ready, "setting_up": busy}
+                "ready": up["vnc"] or up["rdp"], "setting_up": busy,
+                # Remote Desktop: smoother, resizes with the window. Same password, VM user below.
+                "rdp": up["rdp"], "rdp_port": 3389, "user": self.cfg.vm_user}
 
     def host_info(self) -> dict:
         vms = self.lima.list()

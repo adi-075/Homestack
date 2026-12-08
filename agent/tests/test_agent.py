@@ -306,6 +306,7 @@ def test_desktop_vm(client, env):
     assert 'DESKTOP="true"' in script and "tigervnc" in script
     info = c.get("/v1/vms/desk1/desktop").json()
     assert info["ready"] is True and info["setting_up"] is False
+    assert info["rdp"] is True and info["rdp_port"] == 3389 and info["user"] == "dev"
     assert info["vnc_port"] == 5901 and len(info["vnc_password"]) == 8 and info["vnc_password"].isalnum()
     assert info["vnc_password"] in script
     assert c.get("/v1/vms").json()["vms"][0]["kind"] == "desktop"
@@ -1085,3 +1086,20 @@ def test_jump_key_allows_screen_ports_only(env):
     for p in cfg.console_ports():
         assert f'permitopen="127.0.0.1:{p}"' in line
     assert f'permitopen="127.0.0.1:{cfg.console_ports()[-1] + 1}"' not in line
+
+
+def test_desktop_without_rdp_still_opens_with_vnc(client, env, monkeypatch):
+    c, _ = client
+    r = c.post("/v1/vms", json={"name": "d3", "cpus": 2, "memory_gib": 2, "disk_gib": 20, "kind": "desktop"})
+    wait_job(c, c.headers, r.json()["id"])
+    monkeypatch.setenv("FAKE_NO_RDP", "1")  # e.g. a desktop VM made before RDP existed
+    info = c.get("/v1/vms/d3/desktop").json()
+    assert info["ready"] is True and info["rdp"] is False
+
+
+def test_desktop_setup_adds_rdp_on_localhost(client, env):
+    c, _ = client
+    r = c.post("/v1/vms", json={"name": "d4", "cpus": 2, "memory_gib": 2, "disk_gib": 20, "kind": "desktop"})
+    wait_job(c, c.headers, r.json()["id"])
+    script = (env["tmp"] / "lima.json.bootstrap").read_text()
+    assert "xrdp xorgxrdp" in script and "port=tcp://127.0.0.1:3389" in script

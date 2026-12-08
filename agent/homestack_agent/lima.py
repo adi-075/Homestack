@@ -267,28 +267,37 @@ class Lima:
         if "homestack-rekey-ok" not in out:
             raise LimaError("couldn't install your SSH key in the imported VM")
 
-    def ensure_screen(self, name: str) -> bool:
-        """True when the desktop's screen (VNC on 127.0.0.1:5901 inside the VM) is up.
+    def ensure_screen(self, name: str) -> dict:
+        """Which of the desktop's screens are up inside the VM: {"vnc": bool, "rdp": bool}.
 
-        Restarts the screen services if they aren't running (never a working session), then waits
-        up to 15 s for VNC to listen.
+        VNC on 127.0.0.1:5901 and Remote Desktop (xrdp) on 127.0.0.1:3389. Services that aren't
+        running are restarted (never a working session), then given up to 15 s to listen.
         """
         self._check_name(name)
         script = (
             "if ! systemctl is-active --quiet homestack-vnc; then\n"
             "  systemctl restart homestack-vnc homestack-desktop >/dev/null 2>&1 || true\n"
             "fi\n"
+            "if systemctl cat xrdp.service >/dev/null 2>&1 && ! systemctl is-active --quiet xrdp; then\n"
+            "  systemctl restart xrdp-sesman xrdp >/dev/null 2>&1 || systemctl restart xrdp >/dev/null 2>&1 || true\n"
+            "fi\n"
             "for _ in $(seq 1 15); do\n"
-            "  if ss -ltn 2>/dev/null | grep -q '127.0.0.1:5901 '; then echo homestack-screen-ok; exit 0; fi\n"
+            "  if ss -ltn 2>/dev/null | grep -q '127.0.0.1:5901 '; then echo homestack-screen-ok; break; fi\n"
             "  sleep 1\n"
             "done\n"
-            "echo homestack-screen-down\n"
+            "if systemctl cat xrdp.service >/dev/null 2>&1; then\n"
+            "  for _ in $(seq 1 5); do\n"
+            "    if ss -ltn 2>/dev/null | grep -q '127.0.0.1:3389 '; then echo homestack-rdp-ok; break; fi\n"
+            "    sleep 1\n"
+            "  done\n"
+            "fi\n"
+            "echo homestack-screen-checked\n"
         )
         try:
             out = self._run(["shell", "--workdir=/", name, "sudo", "bash", "-s"], stdin=script, timeout=60)
         except LimaError:
-            return False
-        return "homestack-screen-ok" in out
+            return {"vnc": False, "rdp": False}
+        return {"vnc": "homestack-screen-ok" in out, "rdp": "homestack-rdp-ok" in out}
 
     def set_hostname(self, name: str, host: str) -> None:
         """Set the hostname inside the VM, and keep it across reboots."""

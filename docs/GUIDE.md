@@ -32,8 +32,14 @@ Only on Macs with **16 GB+ memory and 8+ cores** (not a plain M1). Desktops are 
    | **KDE Plasma** | Most modern look | 4 GB+ |
 
 2. Wait. The row shows what it's doing ("Installing the XFCE desktop · 12 min"). The first time takes 10–30 minutes.
-3. When it's ready, **Screen Sharing opens by itself** and logs you in. Later, use the **screen button**
+3. When it's ready, **the desktop opens by itself** and logs you in. Later, use the **screen button**
    (or VM **⋯** → **View screen**).
+
+**For the smoothest screen, install FreeRDP once:** `brew install freerdp`. Desktops then open over Remote
+Desktop (RDP): smoother, no tearing, the desktop resizes to your window, and copy-paste works both ways.
+Homestack logs you in. Without FreeRDP it uses Windows App or Jump Desktop if you have one (the password is
+copied for you), or else macOS Screen Sharing. VM **⋯** → **View screen with Screen Sharing** always uses
+Screen Sharing.
 
 ## Kali Linux
 
