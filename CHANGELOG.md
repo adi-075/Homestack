@@ -52,6 +52,9 @@ and versions follow [Semantic Versioning](https://semver.org).
 - Docs make clear that a second Mac is optional.
 
 ### Fixed
+- Remote Desktop with FreeRDP showed xrdp's login box instead of logging in. FreeRDP only reads a piped
+  password when the server asks, and xrdp never asks. Homestack now pipes all of FreeRDP's arguments, the
+  password included (still never on the command line), and opens Screen Sharing if FreeRDP fails to start.
 - "Slow down." while creating a VM: the menu now checks only the job every 2 seconds (full refresh every 6),
   the agent allows more requests per minute, and a rate-limit reply is retried quietly instead of shown.
 - New VM showed only Ubuntu (and one engine) if loading the list failed once; it now retries.
