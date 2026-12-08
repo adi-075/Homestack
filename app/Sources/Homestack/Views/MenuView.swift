@@ -93,7 +93,7 @@ struct MenuView: View {
                 Text("Setup isn't finished.").foregroundStyle(.secondary)
                 Button("Open Settings") { open("settings") }
             }
-        } else if state.vms.isEmpty {
+        } else if state.vms.isEmpty && upcoming.isEmpty {
             HStack {
                 if state.isOnline {
                     Text("No VMs yet.").foregroundStyle(.secondary)
@@ -107,7 +107,7 @@ struct MenuView: View {
         } else {
             // A ScrollView inside a menu bar window collapses to almost no height, so only
             // scroll when there are many VMs, and then give it a real height.
-            if state.vms.count <= 5 {
+            if state.vms.count + upcoming.count <= 5 {
                 vmList
             } else {
                 ScrollView { vmList }
@@ -116,8 +116,21 @@ struct MenuView: View {
         }
     }
 
+    /// VMs being made that don't exist yet (Kali downloads first, imports unpack first), so the
+    /// menu shows them from the first second instead of looking idle.
+    private var upcoming: [(name: String, job: Job)] {
+        let have = Set(state.vms.map(\.name))
+        return state.pending
+            .filter { !have.contains($0.key) && ["create", "import"].contains($0.value.action) && !$0.value.isFinished }
+            .map { (name: $0.key, job: $0.value) }
+            .sorted { $0.name < $1.name }
+    }
+
     private var vmList: some View {
         VStack(spacing: 6) {
+            ForEach(upcoming, id: \.name) { item in
+                UpcomingVMRow(name: item.name, job: item.job)
+            }
             ForEach(state.vms) { vm in
                 VMRowView(vm: vm, job: state.pending[vm.name])
             }
