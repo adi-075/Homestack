@@ -94,6 +94,9 @@ struct VMRowView: View {
                     .disabled(!vm.isRunning)
             }
             Button("Copy SSH command") { Connect.copyCommand(vm) }
+            if state.isHost, vm.folder != nil {
+                Button("Show in Finder") { state.showInFinder(vm) }
+            }
             Button("Open ports…") { show("ports") }
                 .disabled(!vm.isRunning)
             Divider()

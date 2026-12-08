@@ -27,11 +27,26 @@ case " ${ID:-} ${ID_LIKE:-} " in
 esac
 echo "homestack: setting up ${PRETTY_NAME:-Linux} (family: $FAMILY)"
 
+# Package installs, tuned for a fresh VM: refresh the package index once (not per call), skip
+# optional extras, download in parallel, and skip fsync/man-page work that only matters on real
+# machines. Saves minutes on desktop VMs.
+PKG_INDEX_FRESH=0
+if [ "$FAMILY" = debian ]; then
+  echo 'force-unsafe-io' > /etc/dpkg/dpkg.cfg.d/90-homestack-fast
+  trap 'rm -f /etc/dpkg/dpkg.cfg.d/90-homestack-fast' EXIT  # never left behind, even on failure
+  echo 'man-db man-db/auto-update boolean false' | debconf-set-selections 2>/dev/null || true
+fi
 pkg_install() {
   case "$FAMILY" in
-    debian) apt-get update -q && apt-get install -y -q --no-install-recommends "$@" ;;
-    fedora|rhel) dnf install -y -q "$@" ;;
-    arch) pacman -Syu --noconfirm --needed "$@" ;;  # Arch: never a partial upgrade
+    debian)
+      if [ "$PKG_INDEX_FRESH" = 0 ]; then apt-get update -q && PKG_INDEX_FRESH=1; fi
+      apt-get install -y -q --no-install-recommends "$@" ;;
+    fedora|rhel)
+      dnf install -y -q --setopt=install_weak_deps=False --setopt=max_parallel_downloads=10 "$@" ;;
+    arch)
+      # Arch: never a partial upgrade. Sync and upgrade once, then just install.
+      if [ "$PKG_INDEX_FRESH" = 0 ]; then pacman -Syu --noconfirm && PKG_INDEX_FRESH=1; fi
+      pacman -S --noconfirm --needed "$@" ;;
     suse) zypper -n -q install --no-recommends "$@" ;;
     *) echo "homestack: unknown distro, skipping packages: $*" ;;
   esac
@@ -135,31 +150,35 @@ esac
 
 # ---- 5. desktop (VNC only on 127.0.0.1 inside the VM) ------------------------------------------
 if [ "$DESKTOP" = "true" ]; then
+  # Desktop and screen-sharing packages in one go: one dependency solve, one download pass.
+  case "$FAMILY" in
+    debian) VNC_PKGS="dbus-x11 x11-xserver-utils tigervnc-standalone-server tigervnc-common fonts-dejavu" ;;
+    fedora) VNC_PKGS="tigervnc-server dbus-x11" ;;
+    arch) VNC_PKGS="tigervnc" ;;
+    *) VNC_PKGS="" ;;
+  esac
   case "$FAMILY:$DESKTOP_STYLE" in
-    debian:xfce) pkg_install xfce4 xfce4-terminal ;;
-    debian:mate) pkg_install mate-desktop-environment-core mate-terminal ;;
-    debian:lxqt) pkg_install lxqt-core qterminal ;;
-    debian:kde)  pkg_install kde-plasma-desktop konsole ;;
-    fedora:xfce) dnf install -y -q @xfce-desktop-environment ;;
-    fedora:mate) dnf install -y -q @mate-desktop-environment ;;
-    fedora:lxqt) dnf install -y -q @lxqt-desktop-environment ;;
-    fedora:kde)  dnf install -y -q @kde-desktop-environment ;;
-    arch:xfce) pkg_install xfce4 ;;
-    arch:mate) pkg_install mate mate-terminal ;;
-    arch:lxqt) pkg_install lxqt qterminal ;;
-    arch:kde)  pkg_install plasma-desktop konsole ;;
+    debian:xfce) DESK_PKGS="xfce4 xfce4-terminal" ;;
+    debian:mate) DESK_PKGS="mate-desktop-environment-core mate-terminal" ;;
+    debian:lxqt) DESK_PKGS="lxqt-core qterminal" ;;
+    debian:kde)  DESK_PKGS="kde-plasma-desktop konsole" ;;
+    fedora:xfce) DESK_PKGS="@xfce-desktop-environment" ;;
+    fedora:mate) DESK_PKGS="@mate-desktop-environment" ;;
+    fedora:lxqt) DESK_PKGS="@lxqt-desktop-environment" ;;
+    fedora:kde)  DESK_PKGS="@kde-desktop-environment" ;;
+    arch:xfce) DESK_PKGS="xfce4" ;;
+    arch:mate) DESK_PKGS="mate mate-terminal" ;;
+    arch:lxqt) DESK_PKGS="lxqt qterminal" ;;
+    arch:kde)  DESK_PKGS="plasma-desktop konsole" ;;
     *) echo "homestack: no $DESKTOP_STYLE desktop on $FAMILY" >&2; exit 1 ;;
   esac
-  case "$FAMILY" in
-    debian)
-      pkg_install dbus-x11 x11-xserver-utils tigervnc-standalone-server tigervnc-common fonts-dejavu
-      # Newer Debian/Ubuntu moved vncpasswd into tigervnc-tools; older ones don't have that package.
-      command -v vncpasswd >/dev/null 2>&1 || command -v tigervncpasswd >/dev/null 2>&1 \
-        || pkg_install tigervnc-tools || true
-      ;;
-    fedora) dnf install -y -q tigervnc-server dbus-x11 ;;
-    arch) pkg_install tigervnc ;;
-  esac
+  # shellcheck disable=SC2086 # word splitting is intended: these are package lists
+  pkg_install $DESK_PKGS $VNC_PKGS
+  if [ "$FAMILY" = debian ]; then
+    # Newer Debian/Ubuntu moved vncpasswd into tigervnc-tools; older ones don't have that package.
+    command -v vncpasswd >/dev/null 2>&1 || command -v tigervncpasswd >/dev/null 2>&1 \
+      || pkg_install tigervnc-tools || true
+  fi
   case "$DESKTOP_STYLE" in
     xfce) SESSION="$(command -v startxfce4 || true)" ;;
     mate) SESSION="$(command -v mate-session || true)" ;;
@@ -214,5 +233,8 @@ EOF2
   systemctl daemon-reload
   systemctl enable --now homestack-vnc.service homestack-desktop.service
 fi
+
+# Back to normal, careful package installs for everyday updates.
+rm -f /etc/dpkg/dpkg.cfg.d/90-homestack-fast
 
 echo "homestack-bootstrap-ok"

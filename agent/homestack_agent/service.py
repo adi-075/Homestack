@@ -17,7 +17,7 @@ import string
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, disks
+from . import __version__, disks, sharing
 
 from .config import Config
 from .distros import DEFAULT_DESKTOP, DEFAULT_DISTRO, DESKTOP_STYLES, DISTROS, catalog, works_here
@@ -78,6 +78,22 @@ class Service:
         self._pressure_hits = 0
 
     # -- helpers -----------------------------------------------------------
+    def share(self, name: str) -> None:
+        """Let the Mac's owner read this VM's folder (Show in Finder). Never fails a job."""
+        if not self.cfg.owner_user:
+            return
+        try:
+            vm = self.lima.get(name)
+            if vm:
+                sharing.share_folder(self._instance_dir(vm), self.cfg.owner_user)
+        except Exception:  # noqa: BLE001 - a missing Finder view must never break a VM
+            log.exception("sharing %s failed", name)
+
+    def share_all(self) -> None:
+        for vm in self.lima.list():
+            if self.store.vm_meta(vm.name):
+                self.share(vm.name)
+
     def _vm_lock(self, name: str) -> threading.Lock:
         with self._vm_locks_lock:
             return self._vm_locks.setdefault(name, threading.Lock())
@@ -153,7 +169,9 @@ class Service:
             d["ssh_user"] = self.cfg.vm_user
             d["network"] = meta.get("network", "isolated")
             d["snapshots"] = len(meta.get("snapshots", []))
-            d.pop("dir", None)  # internal path, not for clients
+            if self.cfg.owner_user and d.get("dir"):
+                d["folder"] = d["dir"]  # readable by the owner (see sharing.py), for Show in Finder
+            d.pop("dir", None)
             u = self.usage.get(v.name)
             d["usage"] = u.to_dict() if (u and v.status == "Running") else None
             out.append(d)
@@ -284,6 +302,7 @@ class Service:
                 self.store.drop_vm(name)
                 raise
             self.store.set_vm_meta(name, last_active=time.time(), **({"hostname": hostname} if hostname else {}))
+            self.share(name)
 
         return self._submit("create", name, work, source)
 
@@ -389,7 +408,12 @@ class Service:
         meta = self.store.vm_meta(name)
         if meta.get("kind") != "desktop":
             raise ServiceError(f"'{name}' is a server VM (no desktop).", 409)
-        return {"name": vm.name, "vnc_port": 5901, "vnc_password": meta.get("vnc_password", "")}
+        if vm.status != "Running":
+            raise ServiceError(f"Start '{name}' first.", 409)
+        busy = any(j.vm == name and j.state in ("queued", "running") for j in self.jobs())
+        ready = False if busy else self.lima.ensure_screen(name)
+        return {"name": vm.name, "vnc_port": 5901, "vnc_password": meta.get("vnc_password", ""),
+                "ready": ready, "setting_up": busy}
 
     def host_info(self) -> dict:
         vms = self.lima.list()
@@ -624,6 +648,7 @@ class Service:
                         new = self.lima.get(dst)
                         disks.adopt_disks(self._instance_dir(vm), self._instance_dir(new))
                     self._while_stopped(src, copy)
+                    self.share(dst)
                 except Exception:
                     try:
                         self.lima.delete(dst)
@@ -755,6 +780,7 @@ class Service:
                 self.store.set_vm_meta(name, kind=kind, engine=engine, distro=distro, vnc_password=vnc,
                                        network=m.get("network", "isolated"), imported=time.time(),
                                        importing=False, last_active=time.time())
+                self.share(name)
                 return {"vm": name}
             except Exception as e:
                 if created:
@@ -852,6 +878,7 @@ class Service:
                 self.lima.bootstrap(name, shared_network=shared_network)
                 self.store.set_vm_meta(name, distro=distro, imported=time.time(), importing=False,
                                        last_active=time.time(), image=osr.get("PRETTY_NAME", "")[:80])
+                self.share(name)
                 return {"vm": name, "distro": distro}
             except Exception as e:
                 if created:

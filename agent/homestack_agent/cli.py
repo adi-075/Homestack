@@ -12,6 +12,7 @@ import secrets
 import shutil
 import socket
 import sys
+import threading
 from pathlib import Path
 
 from . import __version__
@@ -193,6 +194,9 @@ def cmd_serve(args) -> int:
     )
     service = Service(cfg)
     Scheduler(service).start()
+    # Existing VMs: open their folders to the owner (read-only) for Show in Finder. In the
+    # background, so the agent answers right away.
+    threading.Thread(target=service.share_all, name="hs-share", daemon=True).start()
 
     # Two doors, same brain:
     #  - TCP on 127.0.0.1 for the client Mac app (through the SSH tunnel, token required)

@@ -68,6 +68,9 @@ class Config:
     # Desktop VMs (a screen you open in Screen Sharing). "auto": only on Macs with 16 GB+ memory,
     # 8+ cores and not a plain M1, since desktops are heavy. "on" or "off" overrides.
     desktops: str = "auto"
+    # The Mac's admin who installed Homestack. Gets read-only access to each VM's folder, so
+    # "Show in Finder" works. Empty: nobody (VM folders stay closed).
+    owner_user: str = ""
     pressure_stop: bool = True  # stop the least recently used idle VM when macOS is low on memory
     block_lan: bool = True
     state_dir: Path = field(default_factory=lambda: Path("~/.local/state/homestack").expanduser())
@@ -179,6 +182,9 @@ def load_config(path: Path | None = None) -> Config:
             "listen_host must be loopback. Homestack is reached through an SSH tunnel, "
             "never directly over the network."
         )
+    if cfg.owner_user and (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}", cfg.owner_user)
+                           or cfg.owner_user in ("root", cfg.vm_user)):
+        raise ConfigError("owner_user must be a plain macOS account name.")
     if cfg.desktops not in ("auto", "on", "off"):
         raise ConfigError('desktops must be "auto", "on" or "off".')
     if cfg.vm_type not in ("vz", "qemu"):

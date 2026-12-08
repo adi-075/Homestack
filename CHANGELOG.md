@@ -6,6 +6,8 @@ and versions follow [Semantic Versioning](https://semver.org).
 ## [Unreleased]
 
 ### Added
+- **Show in Finder** for VMs on the Mac that runs them. Read-only, and only each VM's own folder.
+- **Desktop VMs open by themselves** in Screen Sharing when they finish setting up.
 - **Hostnames:** set a VM's hostname when you create it, or change it later (VM ⋯ → Change hostname…). It stays after restarts.
 - **Progress while VMs are made:** the row shows the current step and minutes so far, like "Installing the XFCE desktop · 12 min".
 - **Import standard disk images:** cloud images (`.qcow2`, `.img`, `.raw`) and VirtualBox, VMware and Hyper-V disks
@@ -46,6 +48,12 @@ and versions follow [Semantic Versioning](https://semver.org).
   that stays the same (made once, kept in your login keychain). It asks one last time after this update.
 - A VM could show "Starting…" until you restarted Homestack. That happened when the agent restarted
   mid-job (for example during an update) and forgot the job. The menu now notices and shows the VM's real state.
+- **Faster VM setup:** the package list is refreshed once instead of 4–5 times, desktop and screen packages
+  install in one pass, optional extras are skipped, and Fedora downloads in parallel. Arch no longer runs a
+  full system upgrade before every package.
+- **Faster menu:** it asks the host Mac for everything at once (one round trip instead of five).
+- "Couldn't reach the screen": the agent now checks the screen is really up inside the VM (and restarts it if
+  it stopped) before Screen Sharing opens. Before, only the local end of the connection was checked.
 - Relaunching Homestack while a VM was being made hid the job, so the VM looked ready while it was still
   installing. The menu now picks running jobs back up.
 - Snapshots, restore, clones and `.hsvm` export now work with Lima 2.1+, which keeps a VM's disk in one file
