@@ -92,7 +92,7 @@ Then menu → Settings → **Remove Homestack from this Mac**.
 
 **What Homestack puts on your Mac**, all removed by the above:
 
-- A hidden, non-admin user `vmhost`. It holds the agent and every VM, snapshot, export, setting and log.
+- A hidden, non-admin user `vmhost`. It holds the agent and every VM, snapshot, export, setting and log. You get read-only access to each VM's folder (for Show in Finder) and nothing else in it.
 - One startup file: `/Library/LaunchDaemons/dev.homestack.agent.plist`.
 - With a spare host Mac only: a hidden `hsjump` user that can only open tunnels.
 - On the Mac you use: the app, `~/Library/Application Support/Homestack`, a few Keychain items, and a local

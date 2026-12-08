@@ -190,6 +190,24 @@ extension AppState {
 
     // MARK: helpers
 
+    /// Opens the VM's folder in Finder with its disk selected. The folder lives in the hidden
+    /// vmhost user and is read-only for you, so nothing here can be changed by accident.
+    func showInFinder(_ vm: VM) {
+        guard let path = vm.folder else { return }
+        let dir = URL(fileURLWithPath: path, isDirectory: true)
+        let fm = FileManager.default
+        guard fm.isReadableFile(atPath: dir.path) else {
+            lastError = "Can't open \(vm.name)'s folder yet. Update Homestack on this Mac (./update.sh) to turn on Show in Finder."
+            return
+        }
+        let disk = ["disk", "diffdisk"].map { dir.appendingPathComponent($0) }.first { fm.fileExists(atPath: $0.path) }
+        if let disk {
+            NSWorkspace.shared.activateFileViewerSelecting([disk])
+        } else {
+            NSWorkspace.shared.open(dir)
+        }
+    }
+
     func changeHostname(_ vm: VM) {
         let alert = NSAlert()
         alert.messageText = "Hostname for \(vm.name)"

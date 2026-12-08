@@ -157,6 +157,12 @@ run sudo -u "$VMHOST" -H "$PREFIX/venv/bin/homestack-agent" init --force \
   --key "$PUBKEY" --token-sha256 "$TOKEN_HASH" ${HOST_ARGS[@]+"${HOST_ARGS[@]}"}
 if [ "$DRY" = 0 ]; then
   sed -i '' "s|^limactl = .*|limactl = \"$LIMACTL\"|" "$CFG"
+  # The admin running this gets read-only access to each VM's folder (Show in Finder).
+  OWNER="${SUDO_USER:-}"
+  if [ -n "$OWNER" ] && [ "$OWNER" != root ] && printf '%s' "$OWNER" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$'; then
+    sed -i '' "s|^\(limactl = .*\)$|\1\\
+owner_user = \"$OWNER\"|" "$CFG"
+  fi
 fi
 
 # ---- 5a: jump user: tunnels only (rules live on the key line) ------------------------

@@ -207,6 +207,20 @@ use_auto_limits() {
   fi
 }
 
+# Show in Finder: the admin who runs this gets read-only access to each VM's folder (only those;
+# see agent/homestack_agent/sharing.py). Older installs don't have the setting yet.
+ensure_owner_access() {
+  local cfg="/Users/$VMHOST/.config/homestack/agent.toml" me
+  me="$(id -un)"
+  sudo test -f "$cfg" || return 0
+  sudo grep -q '^owner_user' "$cfg" && return 0
+  printf '%s' "$me" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}$' || return 0
+  sudo sed -i '' "s|^\(limactl = .*\)$|\1\\
+owner_user = \"$me\"|" "$cfg"
+  sudo launchctl kickstart -k system/dev.homestack.agent 2>/dev/null || true
+  ok "Show in Finder: you can open VM folders (read-only)"
+}
+
 # ---- menu bar app on THIS Mac (the host menu) ---------------------------------------------------
 # Builds the app from this folder and opens it. Set HOMESTACK_NO_MENU=1 to skip (headless Macs).
 install_menu_app() {
@@ -450,6 +464,7 @@ case "$ACTION" in
   repair)
     preflight; verify
     if id "$VMHOST" >/dev/null 2>&1; then
+      ensure_owner_access
       ensure_host_token
       step "Menu bar app"; install_menu_app
     fi
@@ -458,6 +473,7 @@ case "$ACTION" in
     preflight
     update_homestack || { summary; exit 1; }
     use_auto_limits
+    ensure_owner_access
     ensure_host_token
     step "Menu bar app"; install_menu_app rebuild
     verify; summary; exit $? ;;

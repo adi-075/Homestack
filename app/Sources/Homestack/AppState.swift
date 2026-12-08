@@ -287,13 +287,18 @@ final class AppState: ObservableObject {
                 agentVersion = h.version
                 if isHost { hostReachable = true } else { tunnel.markUp() }
             }
+            // Ask for everything at once: over a tunnel to another Mac, one round trip instead of five.
             // Distros, engines and limits: load until we have them (a failed try is retried next refresh).
-            if limits == nil { limits = try await client.limits() }
-            vms = try await client.vms()
-            schedules = try await client.schedules()
-            hostInfo = try await client.host()
+            if limits == nil { limits = try await client.limits() }  // once; retried until it works
+            async let vmsReq = client.vms()
+            async let schedulesReq = client.schedules()
+            async let hostReq = client.host()
+            async let jobsReq = client.jobs()
+            vms = try await vmsReq
+            schedules = try await schedulesReq
+            hostInfo = try await hostReq
+            adoptRunningJobs((try? await jobsReq) ?? [])
             if !isHost { await updateSSHConfig() }
-            await adoptRunningJobs(client)
             await updatePending(client)
             lastError = nil
         } catch let e as APIError {
@@ -351,6 +356,10 @@ final class AppState: ObservableObject {
                         : "\(j.action.capitalized) \(name) failed: \(why)"
                 }
                 if j.action == "delete" && j.state == "done" { SSHConfig.forgetHostKey(alias: "hs-\(name)") }
+                // A new desktop VM is ready: open its screen right away.
+                if j.action == "create" && j.state == "done", let vm = vms.first(where: { $0.name == name }), vm.isDesktop {
+                    Task { await openDesktop(vm) }
+                }
             } else {
                 pending[name] = j
             }
@@ -359,8 +368,7 @@ final class AppState: ObservableObject {
 
     /// Pick up jobs the agent is running that this app isn't tracking, e.g. after Homestack was
     /// relaunched mid-create. Otherwise the VM would look ready while it's still being set up.
-    func adoptRunningJobs(_ client: APIClient) async {
-        guard let jobs = try? await client.jobs() else { return }
+    func adoptRunningJobs(_ jobs: [Job]) {
         for j in jobs where !j.isFinished && pending[j.vm] == nil {
             pending[j.vm] = j
         }
@@ -477,7 +485,18 @@ final class AppState: ObservableObject {
     func openDesktop(_ vm: VM) async {
         guard let client else { return }
         do {
+            busy = "Opening \(vm.name)'s screen…"
+            defer { busy = nil }
             let info = try await client.desktop(vm.name)
+            if info.settingUp == true {
+                lastError = "\(vm.name) is still being set up. Its screen opens by itself when it's ready."
+                return
+            }
+            if info.ready == false {
+                lastError = "\(vm.name)'s screen didn't come up. Try Stop, then Start. If it keeps happening, "
+                    + "run ./host/install.sh --check."
+                return
+            }
             await updateSSHConfig()
             let localPort = 15900 + max(0, vm.sshPort - 60100) % 100
             if desktopTunnels[vm.name]?.isRunning != true {
@@ -502,7 +521,7 @@ final class AppState: ObservableObject {
             }
             guard ready else {
                 closeDesktop(vm.name)
-                lastError = "Couldn't reach \(vm.name)'s screen. If it was just created, the desktop may still be installing."
+                lastError = "Couldn't connect to \(vm.name)'s screen. Check that this Mac can reach the host Mac, then try again."
                 return
             }
             // Password is letters and digits only (checked on the host Mac).

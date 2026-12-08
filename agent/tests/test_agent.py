@@ -305,6 +305,7 @@ def test_desktop_vm(client, env):
     script = (env["tmp"] / "lima.json.bootstrap").read_text()
     assert 'DESKTOP="true"' in script and "tigervnc" in script
     info = c.get("/v1/vms/desk1/desktop").json()
+    assert info["ready"] is True and info["setting_up"] is False
     assert info["vnc_port"] == 5901 and len(info["vnc_password"]) == 8 and info["vnc_password"].isalnum()
     assert info["vnc_password"] in script
     assert c.get("/v1/vms").json()["vms"][0]["kind"] == "desktop"
@@ -925,3 +926,50 @@ def test_jobs_report_their_step(client, monkeypatch):
     j = wait_job(c, None, create(c, "s1", mem=1).json()["id"])
     assert seen == ["Setting up your login and firewall"]
     assert j["state"] == "done" and j["step"] is None
+
+
+def test_screen_not_ready_is_reported(client, env, monkeypatch):
+    c, svc = client
+    r = c.post("/v1/vms", json={"name": "d2", "cpus": 2, "memory_gib": 2, "disk_gib": 20, "kind": "desktop"})
+    wait_job(c, c.headers, r.json()["id"])
+    monkeypatch.setenv("FAKE_SCREEN_DOWN", "1")
+    assert c.get("/v1/vms/d2/desktop").json()["ready"] is False
+    wait_job(c, None, c.post("/v1/vms/d2/stop").json()["id"])
+    assert c.get("/v1/vms/d2/desktop").status_code == 409
+
+
+# -- Show in Finder: read-only access to VM folders only -------------------------------------------
+def test_share_folder_is_read_only_and_scoped(tmp_path, monkeypatch):
+    from homestack_agent import sharing
+    home = tmp_path / "vmhost"
+    inst = home / ".lima" / "web1"
+    (inst / "sub").mkdir(parents=True)
+    (inst / "disk").write_bytes(b"x")
+    (home / ".lima" / "_config").mkdir()
+    calls = []
+    monkeypatch.setattr(sharing.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(sharing, "_chmod", lambda *a: calls.append(a) or True)
+    monkeypatch.setattr(sharing, "_has_ace", lambda p, ace: False)
+    assert sharing.share_folder(inst, "adi")
+    aces = [c[1] for c in calls if c[0] == "+a"]
+    assert all(a.startswith("user:adi allow") for a in aces)
+    assert not any(w in a for a in aces for w in ("write", "delete", "append", "writeattr", "chown"))
+    targets = {c[-1] for c in calls}
+    assert str(home) in targets and str(home / ".lima") in targets  # pass-through only:
+    assert [c for c in calls if c[-1] in (str(home), str(home / ".lima"))] == \
+        [("+a", "user:adi allow search", str(home)), ("+a", "user:adi allow search", str(home / ".lima"))]
+    assert str(home / ".lima" / "_config") not in targets  # Lima's keys stay closed
+    assert str(inst / "disk") in targets and str(inst / "sub") in targets
+    # Never Lima's own folders, never odd user names, never off macOS.
+    assert not sharing.share_folder(home / ".lima" / "_config", "adi")
+    assert not sharing.share_folder(inst, "adi; rm -rf /")
+    monkeypatch.setattr(sharing.platform, "system", lambda: "Linux")
+    assert not sharing.share_folder(inst, "adi")
+
+
+def test_vm_list_shows_folder_only_with_owner(client):
+    c, svc = client
+    wait_job(c, None, create(c, "f1", mem=1).json()["id"])
+    assert "folder" not in c.get("/v1/vms").json()["vms"][0]
+    object.__setattr__(svc.cfg, "owner_user", "adi")
+    assert c.get("/v1/vms").json()["vms"][0]["folder"].endswith("/f1")

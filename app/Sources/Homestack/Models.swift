@@ -25,6 +25,7 @@ struct VM: Codable, Identifiable, Hashable {
     let usage: Usage?
     let network: String?    // "isolated" or "shared"
     let hostname: String?   // inside the VM (newer agents)
+    let folder: String?     // the VM's folder on the host Mac, readable by you (Show in Finder)
     let snapshots: Int?
 
     var isRunning: Bool { status == "Running" }
@@ -68,6 +69,8 @@ struct DesktopInfo: Codable {
     let name: String
     let vncPort: Int
     let vncPassword: String
+    var ready: Bool? = nil       // the screen is really up inside the VM (newer agents)
+    var settingUp: Bool? = nil   // still being created or updated
 }
 
 struct Job: Codable, Identifiable, Hashable {
